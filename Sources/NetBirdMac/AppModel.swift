@@ -27,11 +27,33 @@ final class AppModel {
     private(set) var profiles: [Daemon_Profile] = []
     private(set) var email: String?
 
+    /// The daemon's per-profile notifications setting (disable_notifications).
+    private(set) var notificationsEnabled = true
+    private(set) var extending = false
+
     @ObservationIgnored let daemon = Daemon()
+    @ObservationIgnored let notifier = Notifier()
     @ObservationIgnored private var connectTask: Task<Void, Never>?
 
     init() {
+        notifier.start(model: self)
         Task { await watchStatus() }
+        Task { await watchEvents() }
+    }
+
+    /// Follows SubscribeEvents for the life of the app, like watchStatus.
+    private func watchEvents() async {
+        var backoff: Duration = .milliseconds(500)
+        while !Task.isCancelled {
+            do {
+                for try await e in daemon.stream(DaemonRPC.subscribeEvents) {
+                    notifier.handle(e, enabled: notificationsEnabled)
+                    backoff = .milliseconds(500)
+                }
+            } catch {}
+            try? await Task.sleep(for: backoff)
+            backoff = min(backoff * 2, .seconds(15))
+        }
     }
 
     // MARK: status stream
@@ -59,8 +81,11 @@ final class AppModel {
     }
 
     private func apply(_ st: Daemon_StatusResponse) {
-        let changed = status?.status != st.status
+        let previous = status?.status
+        let changed = previous != st.status
         status = st
+        if changed && st.status == "SessionExpired" { notifier.sessionExpired() }
+        if changed && st.status == "Connected" && previous != nil { notifier.clearSessionNotices() }
         switch st.status {
         case "Connected": phase = .connected
         case "Connecting": phase = .connecting
@@ -80,6 +105,12 @@ final class AppModel {
         if let r = try? await daemon.call(DaemonRPC.listProfiles, lp) {
             profiles = r.profiles.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
             email = profiles.first(where: \.isActive).flatMap { Self.profileEmail(id: $0.id) }
+        }
+        if let id = profiles.first(where: \.isActive)?.id {
+            var gc = Daemon_GetConfigRequest()
+            gc.profileName = id
+            gc.username = NSUserName()
+            if let c = try? await daemon.call(DaemonRPC.getConfig, gc) { notificationsEnabled = !c.disableNotifications }
         }
     }
 
@@ -189,6 +220,52 @@ final class AppModel {
                 _ = try await daemon.call(DaemonRPC.down)
             } catch {
                 lastError = Self.describe(error)
+            }
+        }
+    }
+
+    /// Session extend: same daemon flow as NetBird's "Extend now", browser only.
+    func extendSession() {
+        guard !extending else { return }
+        extending = true
+        Task {
+            defer { extending = false }
+            do {
+                var req = Daemon_RequestExtendAuthSessionRequest()
+                req.hasGraphicalSession_p = true  // swift-protobuf's rename of hasGraphicalSession
+                if let email { req.hint = email }
+                let start = try await daemon.call(DaemonRPC.requestExtendAuthSession, req)
+                let uri = start.verificationUricomplete.isEmpty ? start.verificationUri : start.verificationUricomplete
+                if let url = URL(string: uri), !uri.isEmpty { NSWorkspace.shared.open(url) }
+                var wait = Daemon_WaitExtendAuthSessionRequest()
+                wait.deviceCode = start.deviceCode
+                wait.userCode = start.userCode
+                _ = try await daemon.call(DaemonRPC.waitExtendAuthSession, wait)
+                notifier.extendResult(nil)
+            } catch let s as GRPCStatus where s.code == 1 {  // cancelled / preempted by a newer flow
+            } catch {
+                notifier.extendResult(Self.describe(error))
+            }
+        }
+    }
+
+    func dismissSessionWarning() {
+        Task { _ = try? await daemon.call(DaemonRPC.dismissSessionWarning) }
+    }
+
+    func setNotifications(_ on: Bool) {
+        guard let id = profiles.first(where: \.isActive)?.id else { return }
+        notificationsEnabled = on
+        Task {
+            var req = Daemon_SetConfigRequest()
+            req.profileName = id
+            req.username = NSUserName()
+            req.disableNotifications = !on
+            do {
+                _ = try await daemon.call(DaemonRPC.setConfig, req)
+            } catch {
+                lastError = Self.describe(error)
+                await refreshLists()
             }
         }
     }

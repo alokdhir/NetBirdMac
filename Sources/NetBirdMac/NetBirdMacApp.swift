@@ -122,9 +122,12 @@ struct AppMenu: View {
         }
         if let st = model.status, st.hasSessionExpiresAt, model.phase == .connected {
             Text(Self.sessionLine(st.sessionExpiresAt.date))
+            Button(model.extending ? "Waiting for sign-in in your browser…" : "Extend Session…") { model.extendSession() }
+                .disabled(model.extending)
         }
         Divider()
         SettingsButton()
+        Toggle("Notifications", isOn: Binding(get: { model.notificationsEnabled }, set: { model.setNotifications($0) }))
         Toggle("Open at Login", isOn: $openAtLogin)
             .onChange(of: openAtLogin) { _, on in
                 do {
