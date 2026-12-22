@@ -307,7 +307,13 @@ private struct EditProfileSheet: View {
                         Toggle("Use routes from the NetBird network", isOn: $model.allowRoutes)
                         Text("Needed for exit nodes and routed subnets.").font(.callout).foregroundStyle(.secondary)
                         Toggle("Use NetBird DNS", isOn: $model.useNetBirdDNS)
-                        Toggle("Block access to the local network while connected", isOn: $model.blockLAN)
+                        Text("Resolve names the network's DNS settings cover (e.g. work hostnames) through NetBird.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    Section("When this Mac is a router or exit node") {
+                        Toggle("Block peers from reaching this Mac's local network", isOn: $model.blockLAN)
+                        Text("Peers routing through this Mac can still reach the internet, but not devices on its LAN. No effect otherwise.")
+                            .font(.callout).foregroundStyle(.secondary)
                     }
                 }
                 .formStyle(.grouped)
