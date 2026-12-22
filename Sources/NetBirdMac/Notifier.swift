@@ -35,7 +35,7 @@ final class Notifier: NSObject {
                 actions: [UNNotificationAction(identifier: Self.actionSignIn, title: "Sign In")],
                 intentIdentifiers: []),
         ])
-        // `open -a netbird-mac --args --notify-test` posts a sample session
+        // `open -a NetBirdMac --args --notify-test` posts a sample session
         // warning (its Extend button runs the real extend flow) and a DNS notice.
         let test = CommandLine.arguments.contains("--notify-test")
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in

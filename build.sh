@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds netbird-mac.app, signs it, installs it to ~/Applications and
+# Builds NetBirdMac.app, signs it, installs it to ~/Applications and
 # relaunches it if it was running.
 #
 #   ./build.sh              build + install
@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 BUNDLE_ID="${BUNDLE_ID:-io.github.alokdhir.NetBirdMac}"
-NAME="netbird-mac"
+NAME="NetBirdMac"
 DEST="${DEST:-$HOME/Applications/$NAME.app}"
 VERSION="0.1.0"
 BUILD="$(date +%Y%m%d.%H%M%S)"
