@@ -29,6 +29,10 @@ cp "$BIN" "$STAGE/Contents/MacOS/$NAME"
 strip -x "$STAGE/Contents/MacOS/$NAME"
 cp Sources/NetBirdMac/Resources/* "$STAGE/Contents/Resources/"
 cp Sources/NetBirdCore/Generated/LICENSE-NetBird "$STAGE/Contents/Resources/"
+# Asset-catalog app icon (System Settings ignores a bare .icns); AppIcon.icns stays as fallback.
+xcrun actool Sources/NetBirdMac/Assets.xcassets --compile "$STAGE/Contents/Resources" \
+  --platform macosx --minimum-deployment-target 15.0 --app-icon AppIcon \
+  --output-partial-info-plist "$(dirname "$STAGE")/assets.plist" >/dev/null
 cat > "$STAGE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -44,6 +48,7 @@ cat > "$STAGE/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
   <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleIconName</key><string>AppIcon</string>
   <key>NSHumanReadableCopyright</key><string>Unofficial client for the NetBird daemon. Icons and daemon API © NetBird GmbH, BSD-3-Clause.</string>
 </dict>
 </plist>

@@ -26,7 +26,7 @@ let package = Package(
             name: "NetBirdMac",
             dependencies: ["NetBirdCore"],
             path: "Sources/NetBirdMac",
-            exclude: ["Resources"]  // build.sh copies them into the bundle
+            exclude: ["Resources", "Assets.xcassets"]  // build.sh copies/compiles them into the bundle
         ),
         // Smoke-test CLI against the live daemon.
         .executableTarget(
