@@ -7,7 +7,14 @@ import SwiftUI
 
 @main
 struct NetBirdMacApp: App {
-    @State private var model = AppModel()
+    @State private var model: AppModel
+    @State private var settings: SettingsModel
+
+    init() {
+        let m = AppModel()
+        _model = State(initialValue: m)
+        _settings = State(initialValue: SettingsModel(app: m))
+    }
 
     var body: some Scene {
         MenuBarExtra {
@@ -15,6 +22,22 @@ struct NetBirdMacApp: App {
         } label: {
             Image(nsImage: Icons.tray(model.trayIcon))
         }
+        Settings {
+            SettingsView(model: settings)
+        }
+    }
+}
+
+/// Opens the Settings window and brings it forward (a menu bar app isn't
+/// active, so without activate() the window opens behind everything).
+struct SettingsButton: View {
+    @Environment(\.openSettings) private var openSettings
+    var body: some View {
+        Button("Settings…") {
+            NSApp.activate()
+            openSettings()
+        }
+        .keyboardShortcut(",")
     }
 }
 
@@ -107,6 +130,7 @@ struct AppMenu: View {
         }
         .disabled(model.exitNodes.isEmpty)
         Divider()
+        SettingsButton()
         Toggle("Open at Login", isOn: $openAtLogin)
             .onChange(of: openAtLogin) { _, on in
                 do {

@@ -51,11 +51,17 @@ public enum DaemonRPC {
     public static let requestExtendAuthSession = RPC<Daemon_RequestExtendAuthSessionRequest, Daemon_RequestExtendAuthSessionResponse>("RequestExtendAuthSession")
     public static let waitExtendAuthSession = RPC<Daemon_WaitExtendAuthSessionRequest, Daemon_WaitExtendAuthSessionResponse>("WaitExtendAuthSession")
     public static let dismissSessionWarning = RPC<Daemon_DismissSessionWarningRequest, Daemon_DismissSessionWarningResponse>("DismissSessionWarning")
+    public static let setConfig = RPC<Daemon_SetConfigRequest, Daemon_SetConfigResponse>("SetConfig")
+    public static let addProfile = RPC<Daemon_AddProfileRequest, Daemon_AddProfileResponse>("AddProfile")
+    public static let renameProfile = RPC<Daemon_RenameProfileRequest, Daemon_RenameProfileResponse>("RenameProfile")
+    public static let removeProfile = RPC<Daemon_RemoveProfileRequest, Daemon_RemoveProfileResponse>("RemoveProfile")
+    public static let debugBundle = RPC<Daemon_DebugBundleRequest, Daemon_DebugBundleResponse>("DebugBundle")
 
     public static let all: [any AnyRPC] = [
         status, subscribeStatus, subscribeEvents, up, down, login, waitSSOLogin, getConfig,
         listProfiles, getActiveProfile, switchProfile, listNetworks, selectNetworks, deselectNetworks,
         requestExtendAuthSession, waitExtendAuthSession, dismissSessionWarning,
+        setConfig, addProfile, renameProfile, removeProfile, debugBundle,
     ]
 }
 
