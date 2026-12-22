@@ -18,6 +18,7 @@ final class SettingsModel {
     var autoConnect = true
     var allowRoutes = true
     var useNetBirdDNS = true
+    var blockLAN = false
     var logFile = ""
 
     private(set) var loaded: Daemon_GetConfigResponse?
@@ -33,7 +34,7 @@ final class SettingsModel {
     var dirty: Bool {
         guard let c = loaded else { return false }
         return managementURL != c.managementURL || autoConnect == c.disableAutoConnect
-            || allowRoutes == c.disableClientRoutes || useNetBirdDNS == c.disableDns
+            || allowRoutes == c.disableClientRoutes || useNetBirdDNS == c.disableDns || blockLAN != c.blockLanAccess
     }
 
     func load() async {
@@ -51,6 +52,7 @@ final class SettingsModel {
             autoConnect = !c.disableAutoConnect
             allowRoutes = !c.disableClientRoutes
             useNetBirdDNS = !c.disableDns
+            blockLAN = c.blockLanAccess
             logFile = c.logFile
         } catch {
             self.error = AppModel.describe(error)
@@ -78,6 +80,7 @@ final class SettingsModel {
         req.disableAutoConnect = !autoConnect
         req.disableClientRoutes = !allowRoutes
         req.disableDns = !useNetBirdDNS
+        req.blockLanAccess = blockLAN
         do {
             _ = try await daemon.call(DaemonRPC.setConfig, req)
             error = nil
@@ -304,8 +307,7 @@ private struct EditProfileSheet: View {
                         Toggle("Use routes from the NetBird network", isOn: $model.allowRoutes)
                         Text("Needed for exit nodes and routed subnets.").font(.callout).foregroundStyle(.secondary)
                         Toggle("Use NetBird DNS", isOn: $model.useNetBirdDNS)
-                        Text("Resolve names the network's DNS settings cover (e.g. work hostnames) through NetBird.")
-                            .font(.callout).foregroundStyle(.secondary)
+                        Toggle("Block access to the local network while connected", isOn: $model.blockLAN)
                     }
                 }
                 .formStyle(.grouped)
