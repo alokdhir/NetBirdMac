@@ -1,9 +1,10 @@
 // nbstat: smoke test for the NetBirdCore socket clients.
-//   nbstat             status via grpc-swift (reference)
-//   nbstat --h2        status via our own HTTP/2 + gRPC client
-//   nbstat --selftest  streaming, multiplexing, errors, cancellation (own client)
+//   nbstat             daemon status
+//   nbstat --selftest  streaming, multiplexing, errors, cancellation
 import Foundation
 import NetBirdCore
+import NWgRPC
+import NWgRPCProtobuf
 
 @main
 struct NBStat {
@@ -13,13 +14,7 @@ struct NBStat {
                 try await selftest()
                 return
             }
-            let st: Daemon_StatusResponse
-            if CommandLine.arguments.contains("--h2") {
-                st = try await GRPCChannel(socketPath: defaultDaemonSocket).unary("/daemon.DaemonService/Status", statusReq())
-            } else {
-                st = try await Daemon().status()  // grpc-swift reference
-            }
-            printStatus(st)
+            printStatus(try await Daemon().status())
         } catch {
             FileHandle.standardError.write("nbstat: \(error)\n".data(using: .utf8)!)
             exit(1)
@@ -55,7 +50,8 @@ struct NBStat {
     }
 
     static func selftest() async throws {
-        let ch = GRPCChannel(socketPath: defaultDaemonSocket)
+        let d = Daemon()
+        let ch = d.channel
 
         // 1. Server stream delivers the current status first; keep it open.
         let (firstSeen, firstCont) = AsyncStream<String>.makeStream()
