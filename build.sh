@@ -43,6 +43,7 @@ cat > "$STAGE/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>$BUILD</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>NSHumanReadableCopyright</key><string>Unofficial client for the NetBird daemon. Icons and daemon API © NetBird GmbH, BSD-3-Clause.</string>
 </dict>
 </plist>
