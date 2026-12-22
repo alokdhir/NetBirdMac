@@ -89,7 +89,8 @@ struct AppMenu: View {
     let model: AppModel
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
 
-    // Same layout as NetBird's own tray menu, minus the window items.
+    // NetBird's tray layout, minus the window items and the exit-node picker
+    // (exit nodes follow the server's route settings).
     var body: some View {
         let line = model.statusLine
         Label {
@@ -122,13 +123,6 @@ struct AppMenu: View {
         if let st = model.status, st.hasSessionExpiresAt, model.phase == .connected {
             Text(Self.sessionLine(st.sessionExpiresAt.date))
         }
-        Divider()
-        Menu("Exit Node") {
-            ForEach(model.exitNodes, id: \.id) { n in
-                Toggle(n.id, isOn: Binding(get: { n.selected }, set: { _ in model.toggleExitNode(n) }))
-            }
-        }
-        .disabled(model.exitNodes.isEmpty)
         Divider()
         SettingsButton()
         Toggle("Open at Login", isOn: $openAtLogin)

@@ -24,10 +24,8 @@ final class AppModel {
     /// Last action failure, shown until the next action or a connect.
     private(set) var lastError: String?
 
-    struct ExitNode: Equatable { let id: String; let selected: Bool }
     private(set) var profiles: [Daemon_Profile] = []
     private(set) var email: String?
-    private(set) var exitNodes: [ExitNode] = []
 
     @ObservationIgnored let daemon = Daemon()
     @ObservationIgnored private var connectTask: Task<Void, Never>?
@@ -74,21 +72,14 @@ final class AppModel {
         if changed { Task { await refreshLists() } }
     }
 
-    /// Profiles and exit nodes change rarely: reload on status transitions
-    /// and after our own switches/toggles.
+    /// Profiles change rarely: reload on status transitions and after our
+    /// own switches.
     func refreshLists() async {
         var lp = Daemon_ListProfilesRequest()
         lp.username = NSUserName()
         if let r = try? await daemon.call(DaemonRPC.listProfiles, lp) {
             profiles = r.profiles.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
             email = profiles.first(where: \.isActive).flatMap { Self.profileEmail(id: $0.id) }
-        }
-        if phase == .connected, let r = try? await daemon.call(DaemonRPC.listNetworks) {
-            exitNodes = r.routes.filter { Self.isDefaultRoute($0.range) }
-                .map { ExitNode(id: $0.id, selected: $0.selected) }
-                .sorted { $0.id.lowercased() < $1.id.lowercased() }
-        } else if phase != .connected {
-            exitNodes = []
         }
     }
 
@@ -102,14 +93,6 @@ final class AppModel {
             let e = obj["email"] as? String, !e.isEmpty
         else { return nil }
         return e
-    }
-
-    /// "0.0.0.0/0", "::/0", or a comma-joined pair: an exit node's route.
-    static func isDefaultRoute(_ range: String) -> Bool {
-        range.split(separator: ",").contains {
-            let p = $0.trimmingCharacters(in: .whitespaces)
-            return p == "0.0.0.0/0" || p == "::/0"
-        }
     }
 
     var activeProfileLabel: String {
@@ -146,22 +129,6 @@ final class AppModel {
         }
     }
 
-    /// Append mode, like NetBird's tray: a non-append select would replace the
-    /// whole route selection. The daemon keeps exit nodes mutually exclusive.
-    func toggleExitNode(_ n: ExitNode) {
-        lastError = nil
-        Task {
-            var req = Daemon_SelectNetworksRequest()
-            req.networkIds = [n.id]
-            req.append = true
-            do {
-                _ = try await daemon.call(n.selected ? DaemonRPC.deselectNetworks : DaemonRPC.selectNetworks, req)
-            } catch {
-                lastError = Self.describe(error)
-            }
-            await refreshLists()
-        }
-    }
 
     private func setDown(_ why: String) {
         status = nil
