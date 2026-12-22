@@ -12,7 +12,7 @@ enum Icons {
 
     /// Template icon for the menu bar. NetBird's PNGs are 366px squares with
     /// wide transparent margins, so crop to the bird (plus badge) and draw it
-    /// 16pt tall, the size of other menu bar glyphs.
+    /// 14pt tall (16 looked a touch big next to other menu bar glyphs).
     @MainActor
     static func tray(_ t: Tray) -> NSImage {
         let name = "netbird-systemtray-\(t.rawValue)-macos"
@@ -24,7 +24,7 @@ enum Icons {
             let px = src.representations.first.map { CGFloat($0.pixelsHigh) } ?? 366
             let scale = src.size.height / px
             let crop = NSRect(x: 54 * scale, y: (px - 302) * scale, width: 260 * scale, height: 218 * scale)
-            let height: CGFloat = 16
+            let height: CGFloat = 14
             img = NSImage(size: NSSize(width: (height * 260 / 218).rounded(), height: height), flipped: false) { rect in
                 src.draw(in: rect, from: crop, operation: .sourceOver, fraction: 1)
                 return true
