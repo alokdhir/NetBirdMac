@@ -1,5 +1,5 @@
-// Settings window: Profiles (list + the selected profile's settings) and
-// About. Opened only from the menu's "Settings…" item. Reads/writes the
+// Settings window: one grouped form (Profiles, About); a profile's
+// settings open in an Edit sheet. Opened only from the menu's "Settings…" item. Reads/writes the
 // daemon via GetConfig/SetConfig keyed by profile ID; changes take effect on
 // the next connect, so saving the active, connected profile offers Reconnect.
 import AppKit
@@ -169,70 +169,74 @@ final class SettingsModel {
 
 struct SettingsView: View {
     @State var model: SettingsModel
-
-    var body: some View {
-        TabView {
-            ProfilesTab(model: model).tabItem { Label("Profiles", systemImage: "person.2") }
-            AboutTab(model: model).tabItem { Label("About", systemImage: "info.circle") }
-        }
-        .frame(width: 520)
-        .task { await model.load() }
-        .onChange(of: model.activeID) { Task { await model.load() } }
-    }
-}
-
-/// Error and reconnect notes shared by the tabs.
-private struct Footer: View {
-    let model: SettingsModel
-    var body: some View {
-        if let e = model.error {
-            Text(e).foregroundStyle(.red).font(.callout)
-        }
-        if model.needsReconnect {
-            HStack {
-                Text("Changes apply the next time NetBird connects.").font(.callout).foregroundStyle(.secondary)
-                Spacer()
-                Button("Reconnect Now") { model.reconnect() }
-            }
-        }
-    }
-}
-
-private struct ProfilesTab: View {
-    let model: SettingsModel
-    @State private var selection: String?
     @State private var adding = false
     @State private var editing: Daemon_Profile?
     @State private var removing: Daemon_Profile?
 
-    private var selected: Daemon_Profile? { model.app.profiles.first { $0.id == selection } }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            List(model.app.profiles, id: \.id, selection: $selection) { p in
-                HStack {
-                    Text(model.app.label(p))
-                    Spacer()
-                    if p.isActive { Text("Active").foregroundStyle(.secondary) }
+        Form {
+            Section {
+                ForEach(model.app.profiles, id: \.id) { p in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(model.app.label(p))
+                            if p.isActive {
+                                Text(model.app.statusLine.text).font(.callout).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        if p.isActive {
+                            Image(nsImage: Icons.dot(model.app.statusLine.color))
+                        } else {
+                            Button("Switch To") { model.app.switchProfile(p) }
+                        }
+                        Button("Edit…") { editing = p }
+                        Menu {
+                            Button("Remove…", role: .destructive) { removing = p }.disabled(p.isActive)
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                    }
                 }
-                .contentShape(Rectangle())
-                .onTapGesture(count: 2) { editing = p }
+                Button("Add Profile…") { adding = true }
+            } header: {
+                Text("Profiles")
+            } footer: {
+                Footer(model: model)
             }
-            .frame(height: 160)
-            HStack {
-                Button("Add…") { adding = true }
-                Button("Edit…") { editing = selected }.disabled(selected == nil)
-                Button("Remove…") { removing = selected }.disabled(selected == nil || selected?.isActive == true)
-                Spacer()
-                Button("Switch To") { if let s = selected { model.app.switchProfile(s) } }
-                    .disabled(selected == nil || selected?.isActive == true)
+
+            Section("About") {
+                LabeledContent("App", value: Self.appVersion)
+                LabeledContent("NetBird daemon", value: model.app.status?.daemonVersion ?? "not running")
+                if !model.logFile.isEmpty {
+                    LabeledContent("Daemon log") {
+                        Button("Show in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: model.logFile)])
+                        }
+                    }
+                }
+                LabeledContent {
+                    Button("Create…") { Task { await model.debugBundle() } }
+                } label: {
+                    Text("Debug bundle")
+                    Text(model.bundleStatus ?? "Logs and system details, anonymized, for NetBird support.")
+                        .textSelection(.enabled)
+                }
             }
-            Text("Double-click a profile to edit it. Switching disconnects and connects with the selected profile.")
-                .font(.callout).foregroundStyle(.secondary)
-            Footer(model: model)
+
+            Section {
+                Text("Unofficial client for the NetBird daemon. NetBird icons and daemon API © NetBird GmbH, BSD-3-Clause.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
         }
-        .padding()
-        .onAppear { if selection == nil { selection = model.activeID } }
+        .formStyle(.grouped)
+        .frame(width: 520)
+        .fixedSize(horizontal: false, vertical: true)
+        .task { await model.load() }
+        .onChange(of: model.activeID) { Task { await model.load() } }
         .sheet(isPresented: $adding) {
             ProfileSheet(title: "Add Profile", askURL: true) { name, url in
                 Task { await model.addProfile(name: name, managementURL: url) }
@@ -255,6 +259,28 @@ private struct ProfilesTab: View {
     struct Ident: Identifiable {
         let p: Daemon_Profile
         var id: String { p.id }
+    }
+
+    static var appVersion: String {
+        let i = Bundle.main.infoDictionary
+        return "\(i?["CFBundleShortVersionString"] as? String ?? "dev") (\(i?["CFBundleVersion"] as? String ?? "?"))"
+    }
+}
+
+/// Error and reconnect notes under the profiles.
+private struct Footer: View {
+    let model: SettingsModel
+    var body: some View {
+        if let e = model.error {
+            Text(e).foregroundStyle(.red).font(.callout)
+        }
+        if model.needsReconnect {
+            HStack {
+                Text("Changes apply the next time NetBird connects.").font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                Button("Reconnect Now") { model.reconnect() }
+            }
+        }
     }
 }
 
@@ -341,36 +367,5 @@ private struct ProfileSheet: View {
         .padding()
         .frame(width: 380)
         .onAppear { name = initialName }
-    }
-}
-
-private struct AboutTab: View {
-    let model: SettingsModel
-    var body: some View {
-        Form {
-            LabeledContent("App", value: Self.appVersion)
-            LabeledContent("NetBird daemon", value: model.app.status?.daemonVersion ?? "not running")
-            if !model.logFile.isEmpty {
-                LabeledContent("Daemon log") {
-                    Button(model.logFile) {
-                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: model.logFile)])
-                    }
-                    .buttonStyle(.link)
-                }
-            }
-            HStack {
-                Button("Create Debug Bundle") { Task { await model.debugBundle() } }
-                if let s = model.bundleStatus { Text(s).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
-            }
-            Text("Logs and system details, anonymized, for NetBird support.").font(.callout).foregroundStyle(.secondary)
-            Text("Unofficial client for the NetBird daemon. NetBird icons and daemon API © NetBird GmbH, BSD-3-Clause.")
-                .font(.footnote).foregroundStyle(.secondary)
-        }
-        .padding()
-    }
-
-    static var appVersion: String {
-        let i = Bundle.main.infoDictionary
-        return "\(i?["CFBundleShortVersionString"] as? String ?? "dev") (\(i?["CFBundleVersion"] as? String ?? "?"))"
     }
 }
