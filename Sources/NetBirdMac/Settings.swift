@@ -1,7 +1,7 @@
-// Settings window: Profiles, Connection, Network, About. Opened only from the
-// menu's "Settings…" item. Reads/writes the daemon via GetConfig/SetConfig,
-// keyed by profile ID; changes take effect on the next connect, so a
-// connected session gets a Reconnect button.
+// Settings window: Profiles (list + the selected profile's settings) and
+// About. Opened only from the menu's "Settings…" item. Reads/writes the
+// daemon via GetConfig/SetConfig keyed by profile ID; changes take effect on
+// the next connect, so saving the active, connected profile offers Reconnect.
 import AppKit
 import NetBirdCore
 import SwiftUI
@@ -12,8 +12,9 @@ final class SettingsModel {
     let app: AppModel
     var daemon: Daemon { app.daemon }
 
+    /// The profile whose settings are shown (defaults to the active one).
+    var editingID: String?
     var managementURL = ""
-    var adminURL = ""
     var autoConnect = true
     var allowRoutes = true
     var useNetBirdDNS = true
@@ -32,14 +33,15 @@ final class SettingsModel {
 
     var dirty: Bool {
         guard let c = loaded else { return false }
-        return managementURL != c.managementURL || adminURL != c.adminURL || autoConnect == c.disableAutoConnect
+        return managementURL != c.managementURL || autoConnect == c.disableAutoConnect
             || allowRoutes == c.disableClientRoutes || useNetBirdDNS == c.disableDns || blockLAN != c.blockLanAccess
     }
 
     func load() async {
         error = nil
         await app.refreshLists()
-        guard let id = activeID else { return }
+        if editingID == nil || !app.profiles.contains(where: { $0.id == editingID }) { editingID = activeID }
+        guard let id = editingID else { return }
         var req = Daemon_GetConfigRequest()
         req.profileName = id
         req.username = NSUserName()
@@ -47,7 +49,6 @@ final class SettingsModel {
             let c = try await daemon.call(DaemonRPC.getConfig, req)
             loaded = c
             managementURL = c.managementURL
-            adminURL = c.adminURL
             autoConnect = !c.disableAutoConnect
             allowRoutes = !c.disableClientRoutes
             useNetBirdDNS = !c.disableDns
@@ -59,7 +60,7 @@ final class SettingsModel {
     }
 
     func save() async {
-        guard let id = activeID, let c = loaded else { return }
+        guard let id = editingID, let c = loaded else { return }
         saving = true
         defer { saving = false }
         var req = Daemon_SetConfigRequest()
@@ -67,7 +68,6 @@ final class SettingsModel {
         req.username = NSUserName()
         // Strings: empty means "unchanged" to the daemon, so only send edits.
         if managementURL != c.managementURL { req.managementURL = managementURL.trimmingCharacters(in: .whitespaces) }
-        if adminURL != c.adminURL { req.adminURL = adminURL.trimmingCharacters(in: .whitespaces) }
         req.disableAutoConnect = !autoConnect
         req.disableClientRoutes = !allowRoutes
         req.disableDns = !useNetBirdDNS
@@ -75,7 +75,7 @@ final class SettingsModel {
         do {
             _ = try await daemon.call(DaemonRPC.setConfig, req)
             error = nil
-            needsReconnect = app.phase == .connected || app.phase == .connecting
+            needsReconnect = id == activeID && (app.phase == .connected || app.phase == .connecting)
             await load()
         } catch {
             self.error = AppModel.describe(error)
@@ -164,13 +164,12 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             ProfilesTab(model: model).tabItem { Label("Profiles", systemImage: "person.2") }
-            ConnectionTab(model: model).tabItem { Label("Connection", systemImage: "server.rack") }
-            NetworkTab(model: model).tabItem { Label("Network", systemImage: "network") }
             AboutTab(model: model).tabItem { Label("About", systemImage: "info.circle") }
         }
         .frame(width: 520)
         .task { await model.load() }
         .onChange(of: model.activeID) { Task { await model.load() } }
+        .onChange(of: model.editingID) { Task { await model.load() } }
     }
 }
 
@@ -204,24 +203,23 @@ private struct SaveButton: View {
 }
 
 private struct ProfilesTab: View {
-    let model: SettingsModel
-    @State private var selection: String?
+    @Bindable var model: SettingsModel
     @State private var adding = false
     @State private var renaming: Daemon_Profile?
     @State private var removing: Daemon_Profile?
 
-    private var selected: Daemon_Profile? { model.app.profiles.first { $0.id == selection } }
+    private var selected: Daemon_Profile? { model.app.profiles.first { $0.id == model.editingID } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            List(model.app.profiles, id: \.id, selection: $selection) { p in
+            List(model.app.profiles, id: \.id, selection: $model.editingID) { p in
                 HStack {
                     Text(model.app.label(p))
                     Spacer()
                     if p.isActive { Text("Active").foregroundStyle(.secondary) }
                 }
             }
-            .frame(height: 160)
+            .frame(height: 120)
             HStack {
                 Button("Add…") { adding = true }
                 Button("Rename…") { renaming = selected }.disabled(selected == nil)
@@ -230,9 +228,23 @@ private struct ProfilesTab: View {
                 Button("Switch To") { if let s = selected { model.app.switchProfile(s) } }
                     .disabled(selected == nil || selected?.isActive == true)
             }
-            Text("Switching disconnects from the current server and connects with the selected profile.")
-                .font(.callout).foregroundStyle(.secondary)
-            Footer(model: model)
+            if selected != nil {
+                Form {
+                    Section("Connection") {
+                        TextField("Management URL", text: $model.managementURL)
+                        Toggle("Connect automatically when the NetBird service starts", isOn: $model.autoConnect)
+                    }
+                    Section("Network") {
+                        Toggle("Use routes from the NetBird network", isOn: $model.allowRoutes)
+                        Text("Needed for exit nodes and routed subnets.").font(.callout).foregroundStyle(.secondary)
+                        Toggle("Use NetBird DNS", isOn: $model.useNetBirdDNS)
+                        Toggle("Block access to the local network while connected", isOn: $model.blockLAN)
+                    }
+                }
+                .formStyle(.grouped)
+                Footer(model: model)
+                SaveButton(model: model)
+            }
         }
         .padding()
         .sheet(isPresented: $adding) {
@@ -293,37 +305,6 @@ private struct ProfileSheet: View {
         .padding()
         .frame(width: 380)
         .onAppear { name = initialName }
-    }
-}
-
-private struct ConnectionTab: View {
-    @Bindable var model: SettingsModel
-    var body: some View {
-        Form {
-            Text("Profile: \(model.app.activeProfileLabel)").font(.headline)
-            TextField("Management URL", text: $model.managementURL)
-            TextField("Admin URL", text: $model.adminURL)
-            Toggle("Connect automatically when the NetBird service starts", isOn: $model.autoConnect)
-            Footer(model: model)
-            SaveButton(model: model)
-        }
-        .padding()
-    }
-}
-
-private struct NetworkTab: View {
-    @Bindable var model: SettingsModel
-    var body: some View {
-        Form {
-            Text("Profile: \(model.app.activeProfileLabel)").font(.headline)
-            Toggle("Use routes from the NetBird network", isOn: $model.allowRoutes)
-            Text("Needed for exit nodes and routed subnets.").font(.callout).foregroundStyle(.secondary)
-            Toggle("Use NetBird DNS", isOn: $model.useNetBirdDNS)
-            Toggle("Block access to the local network while connected", isOn: $model.blockLAN)
-            Footer(model: model)
-            SaveButton(model: model)
-        }
-        .padding()
     }
 }
 
