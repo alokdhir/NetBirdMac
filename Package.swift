@@ -21,6 +21,13 @@ let package = Package(
             path: "Sources/NetBirdCore",
             exclude: ["Generated/DAEMON_PROTO_VERSION", "Generated/LICENSE-NetBird", "Generated/daemon.proto"]
         ),
+        // The menu bar app.
+        .executableTarget(
+            name: "NetBirdMac",
+            dependencies: ["NetBirdCore"],
+            path: "Sources/NetBirdMac",
+            exclude: ["Resources"]  // build.sh copies them into the bundle
+        ),
         // Smoke-test CLI against the live daemon.
         .executableTarget(
             name: "nbstat",

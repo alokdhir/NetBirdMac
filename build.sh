@@ -1,0 +1,66 @@
+#!/bin/bash
+# Builds netbird-mac.app, signs it, installs it to ~/Applications and
+# relaunches it if it was running.
+#
+#   ./build.sh              build + install
+#   SIGN_ID=- ./build.sh    ad-hoc signature
+set -euo pipefail
+cd "$(dirname "$0")"
+
+BUNDLE_ID="${BUNDLE_ID:-io.github.alokdhir.netbird-mac}"
+NAME="netbird-mac"
+DEST="${DEST:-$HOME/Applications/$NAME.app}"
+VERSION="0.1.0"
+BUILD="$(date +%Y%m%d.%H%M%S)"
+if [ -z "${SIGN_ID:-}" ]; then
+    if security find-identity -v -p codesigning | grep -q '"Developer ID Application'; then
+        SIGN_ID="Developer ID Application"
+    else
+        SIGN_ID="Apple Development"
+    fi
+fi
+
+swift build -c release --quiet --product NetBirdMac
+BIN="$(swift build -c release --show-bin-path)/NetBirdMac"
+
+STAGE="$(mktemp -d)/$NAME.app"
+mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
+cp "$BIN" "$STAGE/Contents/MacOS/$NAME"
+strip -x "$STAGE/Contents/MacOS/$NAME"
+cp Sources/NetBirdMac/Resources/* "$STAGE/Contents/Resources/"
+cp Sources/NetBirdCore/Generated/LICENSE-NetBird "$STAGE/Contents/Resources/"
+cat > "$STAGE/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
+  <key>CFBundleName</key><string>$NAME</string>
+  <key>CFBundleDisplayName</key><string>$NAME</string>
+  <key>CFBundleExecutable</key><string>$NAME</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$BUILD</string>
+  <key>LSMinimumSystemVersion</key><string>15.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSHumanReadableCopyright</key><string>Unofficial client for the NetBird daemon. Icons and daemon API © NetBird GmbH, BSD-3-Clause.</string>
+</dict>
+</plist>
+PLIST
+codesign --force --options runtime --timestamp=none --sign "$SIGN_ID" --identifier "$BUNDLE_ID" "$STAGE"
+
+running=0
+if pgrep -qx "$NAME"; then
+    running=1
+    osascript -e 'quit app id "'"$BUNDLE_ID"'"' 2>/dev/null || pkill -x "$NAME" || true
+    # `open` on a bundle whose old instance is still exiting would only
+    # activate that one; wait for it to be gone.
+    for _ in $(seq 1 50); do pgrep -qx "$NAME" || break; sleep 0.1; done
+    pkill -9 -x "$NAME" 2>/dev/null || true
+fi
+mkdir -p "$(dirname "$DEST")"
+rm -rf "$DEST"
+mv "$STAGE" "$DEST"
+echo "installed $DEST ($VERSION build $BUILD, $(stat -f %z "$DEST/Contents/MacOS/$NAME") bytes, signed: $SIGN_ID)"
+[ "$running" = 1 ] && open "$DEST"
+exit 0
