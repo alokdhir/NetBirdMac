@@ -72,8 +72,10 @@ final class Updater {
         var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(Self.repo)/releases/latest")!)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.timeoutInterval = 30
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              (resp as? HTTPURLResponse)?.statusCode == 200,
+        guard let (data, resp) = try? await URLSession.shared.data(for: req) else { return .failed }
+        // 404: the repo has no published release yet, so this is the latest.
+        if (resp as? HTTPURLResponse)?.statusCode == 404 { return .latest(Self.currentVersion) }
+        guard (resp as? HTTPURLResponse)?.statusCode == 200,
               let rel = try? JSONDecoder().decode(Release.self, from: data),
               !rel.draft, !rel.prerelease
         else { return .failed }
