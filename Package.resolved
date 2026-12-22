@@ -1,6 +1,15 @@
 {
-  "originHash" : "6dab771e32e09e78c6a3530f2cce61f967d2eba81407481acbd2c41865848ecd",
+  "originHash" : "b2d7da42960f4801fff8980d58a22d3da52b3eef6fd82d7921cf8b7290ffa42b",
   "pins" : [
+    {
+      "identity" : "nwgrpc",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/alokdhir/NWgRPC.git",
+      "state" : {
+        "revision" : "ec26ba5fff1a15c282d1036cc185d36f37e40c5a",
+        "version" : "1.0.0"
+      }
+    },
     {
       "identity" : "swift-protobuf",
       "kind" : "remoteSourceControl",

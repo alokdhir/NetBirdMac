@@ -210,6 +210,13 @@ struct SettingsView: View {
 
             Section("About") {
                 LabeledContent("App", value: Self.appVersion)
+                LabeledContent {
+                    Button(Updater.shared.checking ? "Checking…" : "Check Now") { Updater.shared.checkNow() }
+                        .disabled(Updater.shared.checking)
+                } label: {
+                    Text("Updates")
+                    Text("Checked daily against github.com/\(Updater.repo) releases.")
+                }
                 LabeledContent("NetBird daemon", value: model.app.status?.daemonVersion ?? "not running")
                 if !model.logFile.isEmpty {
                     LabeledContent("Daemon log") {

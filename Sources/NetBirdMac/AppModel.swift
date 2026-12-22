@@ -37,6 +37,7 @@ final class AppModel {
 
     init() {
         notifier.start(model: self)
+        Updater.shared.start(notifier: notifier)
         Task { await watchStatus() }
         Task { await watchEvents() }
     }

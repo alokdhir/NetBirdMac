@@ -4,13 +4,17 @@
 #
 #   ./build.sh              build + install
 #   SIGN_ID=- ./build.sh    ad-hoc signature
+#   RELEASE=1 ./build.sh    a release: universal (Apple silicon and Intel),
+#                           secure timestamps for notarization, written to
+#                           dist/NetBirdMac.app instead of installed
+#                           (scripts/release.sh notarizes and packages it)
 set -euo pipefail
 cd "$(dirname "$0")"
 
 BUNDLE_ID="${BUNDLE_ID:-io.github.alokdhir.netbird.NetBirdMac}"
 NAME="NetBirdMac"
 DEST="${DEST:-$HOME/Applications/$NAME.app}"
-VERSION="0.1.0"
+VERSION="1.0.0"
 BUILD="$(date +%Y%m%d.%H%M%S)"
 if [ -z "${SIGN_ID:-}" ]; then
     if security find-identity -v -p codesigning | grep -q '"Developer ID Application'; then
@@ -20,8 +24,16 @@ if [ -z "${SIGN_ID:-}" ]; then
     fi
 fi
 
-swift build -c release --quiet --product NetBirdMac
-BIN="$(swift build -c release --show-bin-path)/NetBirdMac"
+RELEASE="${RELEASE:-}"
+if [ -n "$RELEASE" ]; then
+    TIMESTAMP=(--timestamp)  # notarization needs a secure timestamp
+    SWIFT_ARCH=(--arch arm64 --arch x86_64)
+else
+    TIMESTAMP=(--timestamp=none)
+    SWIFT_ARCH=()
+fi
+swift build -c release --quiet --product NetBirdMac ${SWIFT_ARCH[@]+"${SWIFT_ARCH[@]}"}
+BIN="$(swift build -c release ${SWIFT_ARCH[@]+"${SWIFT_ARCH[@]}"} --show-bin-path)/NetBirdMac"
 
 STAGE="$(mktemp -d)/$NAME.app"
 mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
@@ -49,11 +61,21 @@ cat > "$STAGE/Contents/Info.plist" <<PLIST
   <key>LSUIElement</key><true/>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIconName</key><string>AppIcon</string>
-  <key>NSHumanReadableCopyright</key><string>Unofficial client for the NetBird daemon. Icons and daemon API © NetBird GmbH, BSD-3-Clause.</string>
+  <key>NetBirdMacRelease</key><$( [ -n "$RELEASE" ] && echo true || echo false )/>
+  <key>NSHumanReadableCopyright</key><string>© 2026 Alok Dhir, MIT. Unofficial client for the NetBird daemon; NetBird icons and daemon API © NetBird GmbH, BSD-3-Clause.</string>
 </dict>
 </plist>
 PLIST
-codesign --force --options runtime --timestamp=none --sign "$SIGN_ID" --identifier "$BUNDLE_ID" "$STAGE"
+codesign --force --options runtime "${TIMESTAMP[@]}" --sign "$SIGN_ID" --identifier "$BUNDLE_ID" "$STAGE"
+
+if [ -n "$RELEASE" ]; then
+    OUT="$(pwd)/dist"
+    mkdir -p "$OUT"
+    rm -rf "$OUT/$NAME.app"
+    mv "$STAGE" "$OUT/$NAME.app"
+    echo "built $OUT/$NAME.app ($VERSION build $BUILD, $(lipo -archs "$OUT/$NAME.app/Contents/MacOS/$NAME"), signed: $SIGN_ID)"
+    exit 0
+fi
 
 running=0
 if pgrep -qx "$NAME"; then

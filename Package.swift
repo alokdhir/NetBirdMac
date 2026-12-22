@@ -5,7 +5,7 @@ let package = Package(
     name: "NetBirdMac",
     platforms: [.macOS(.v15)],
     dependencies: [
-        .package(path: "../NWgRPC"),
+        .package(url: "https://github.com/alokdhir/NWgRPC.git", from: "1.0.0"),
         .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.28.0"),
     ],
     targets: [

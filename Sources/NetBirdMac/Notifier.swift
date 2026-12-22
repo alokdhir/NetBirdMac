@@ -16,6 +16,8 @@ final class Notifier: NSObject {
     static let actionDismiss = "dismiss"
     static let actionSignIn = "sign-in"
     static let categoryExpired = "netbird-expired"
+    static let categoryUpdate = "netbird-update"
+    static let actionUpdate = "update"
 
     private let center = UNUserNotificationCenter.current()
     weak var model: AppModel?
@@ -33,6 +35,10 @@ final class Notifier: NSObject {
             UNNotificationCategory(
                 identifier: Self.categoryExpired,
                 actions: [UNNotificationAction(identifier: Self.actionSignIn, title: "Sign In")],
+                intentIdentifiers: []),
+            UNNotificationCategory(
+                identifier: Self.categoryUpdate,
+                actions: [UNNotificationAction(identifier: Self.actionUpdate, title: "Update")],
                 intentIdentifiers: []),
         ])
         // `open -a NetBirdMac --args --notify-test` posts a sample session
@@ -101,6 +107,11 @@ final class Notifier: NSObject {
             clearSessionNotices()
             post(id: "netbird-session-extend", title: "NetBird session extended", body: "Your session has been refreshed.")
         }
+    }
+
+    func postUpdate(version: String) {
+        post(id: "netbird-update-\(version)", title: "NetBirdMac \(version) is available",
+             body: "Click to update. Your NetBird connection stays up.", category: Self.categoryUpdate)
     }
 
     func post(id: String, title: String, body: String, category: String? = nil) {
@@ -172,6 +183,8 @@ extension Notifier: UNUserNotificationCenterDelegate {
                 model.dismissSessionWarning()
             case (Self.categoryExpired, Self.actionSignIn), (Self.categoryExpired, UNNotificationDefaultActionIdentifier):
                 model.connect()
+            case (Self.categoryUpdate, Self.actionUpdate), (Self.categoryUpdate, UNNotificationDefaultActionIdentifier):
+                Updater.shared.update()
             default:
                 break  // informational: no window, nothing to open
             }

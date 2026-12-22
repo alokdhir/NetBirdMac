@@ -1,4 +1,4 @@
-// netbird-mac: native menu bar client for the NetBird daemon. No window;
+// NetBirdMac: native menu bar client for the NetBird daemon. No window;
 // everything lives in the menu.
 import AppKit
 import NetBirdCore
@@ -11,6 +11,9 @@ struct NetBirdMacApp: App {
     @State private var settings: SettingsModel
 
     init() {
+        // `NetBirdMac.app/Contents/MacOS/NetBirdMac --update-test` downloads
+        // and verifies the latest release, then exits.
+        if CommandLine.arguments.contains("--update-test") { exit(Updater.selfTest()) }
         let m = AppModel()
         _model = State(initialValue: m)
         _settings = State(initialValue: SettingsModel(app: m))
@@ -125,6 +128,7 @@ struct AppMenu: View {
             Button(model.extending ? "Waiting for sign-in in your browser…" : "Extend Session…") { model.extendSession() }
                 .disabled(model.extending)
         }
+        UpdateMenu(updater: Updater.shared)
         Divider()
         SettingsButton()
         Toggle("Notifications", isOn: Binding(get: { model.notificationsEnabled }, set: { model.setNotifications($0) }))
@@ -155,5 +159,26 @@ struct AppMenu: View {
         let f = RelativeDateTimeFormatter()
         f.unitsStyle = .full
         return "Session expires \(f.localizedString(for: d, relativeTo: Date()))"
+    }
+}
+
+/// The update's line in the menu: Check for Updates, or the pending one.
+struct UpdateMenu: View {
+    let updater: Updater
+    var body: some View {
+        switch updater.phase {
+        case .idle:
+            EmptyView()
+        case .available(let v):
+            Divider()
+            Button("Update to \(v)…") { updater.update() }
+        case .downloading(let v):
+            Divider()
+            Text("Downloading \(v)…")
+        case .failed(let v, let reason):
+            Divider()
+            Text("Update to \(v) failed: \(reason)")
+            Button("Try Again") { updater.update() }
+        }
     }
 }
