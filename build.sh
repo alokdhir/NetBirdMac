@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-BUNDLE_ID="${BUNDLE_ID:-io.github.alokdhir.netbird-mac}"
+BUNDLE_ID="${BUNDLE_ID:-io.github.alokdhir.NetBirdMac}"
 NAME="netbird-mac"
 DEST="${DEST:-$HOME/Applications/$NAME.app}"
 VERSION="0.1.0"
