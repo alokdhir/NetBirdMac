@@ -47,7 +47,19 @@ final class Updater {
         ticker = Timer.scheduledTimer(withTimeInterval: Self.checkEvery, repeats: true) { _ in
             Task { @MainActor in await Updater.shared.check() }
         }
+        // The timer doesn't run while the Mac sleeps: a mostly-asleep laptop
+        // checks on wake once a day has passed since the last check.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { _ in
+            Task { @MainActor in
+                let last = UserDefaults.standard.object(forKey: Self.lastCheckKey) as? Date ?? .distantPast
+                if Date().timeIntervalSince(last) >= Self.checkEvery { await Updater.shared.check() }
+            }
+        }
     }
+
+    private static let lastCheckKey = "lastUpdateCheck"
 
     // MARK: checking
 
@@ -73,6 +85,7 @@ final class Updater {
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.timeoutInterval = 30
         guard let (data, resp) = try? await URLSession.shared.data(for: req) else { return .failed }
+        UserDefaults.standard.set(Date(), forKey: Self.lastCheckKey)
         // 404: the repo has no published release yet, so this is the latest.
         if (resp as? HTTPURLResponse)?.statusCode == 404 { return .latest(Self.currentVersion) }
         guard (resp as? HTTPURLResponse)?.statusCode == 200,
