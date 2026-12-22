@@ -59,10 +59,19 @@ final class SettingsModel {
         }
     }
 
-    func save() async {
+    /// Loads one profile's settings for the Edit sheet.
+    func edit(_ p: Daemon_Profile) async {
+        editingID = p.id
+        await load()
+    }
+
+    func save(name: String? = nil) async {
         guard let id = editingID, let c = loaded else { return }
         saving = true
         defer { saving = false }
+        if let name, let p = app.profiles.first(where: { $0.id == id }), name != p.name {
+            await rename(p, to: name)
+        }
         var req = Daemon_SetConfigRequest()
         req.profileName = id
         req.username = NSUserName()
@@ -169,7 +178,6 @@ struct SettingsView: View {
         .frame(width: 520)
         .task { await model.load() }
         .onChange(of: model.activeID) { Task { await model.load() } }
-        .onChange(of: model.editingID) { Task { await model.load() } }
     }
 }
 
@@ -190,72 +198,48 @@ private struct Footer: View {
     }
 }
 
-private struct SaveButton: View {
-    let model: SettingsModel
-    var body: some View {
-        HStack {
-            Spacer()
-            Button("Save") { Task { await model.save() } }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!model.dirty || model.saving)
-        }
-    }
-}
-
 private struct ProfilesTab: View {
-    @Bindable var model: SettingsModel
+    let model: SettingsModel
+    @State private var selection: String?
     @State private var adding = false
-    @State private var renaming: Daemon_Profile?
+    @State private var editing: Daemon_Profile?
     @State private var removing: Daemon_Profile?
 
-    private var selected: Daemon_Profile? { model.app.profiles.first { $0.id == model.editingID } }
+    private var selected: Daemon_Profile? { model.app.profiles.first { $0.id == selection } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            List(model.app.profiles, id: \.id, selection: $model.editingID) { p in
+            List(model.app.profiles, id: \.id, selection: $selection) { p in
                 HStack {
                     Text(model.app.label(p))
                     Spacer()
                     if p.isActive { Text("Active").foregroundStyle(.secondary) }
                 }
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) { editing = p }
             }
-            .frame(height: 120)
+            .frame(height: 160)
             HStack {
                 Button("Add…") { adding = true }
-                Button("Rename…") { renaming = selected }.disabled(selected == nil)
+                Button("Edit…") { editing = selected }.disabled(selected == nil)
                 Button("Remove…") { removing = selected }.disabled(selected == nil || selected?.isActive == true)
                 Spacer()
                 Button("Switch To") { if let s = selected { model.app.switchProfile(s) } }
                     .disabled(selected == nil || selected?.isActive == true)
             }
-            if selected != nil {
-                Form {
-                    Section("Connection") {
-                        TextField("Management URL", text: $model.managementURL)
-                        Toggle("Connect automatically when the NetBird service starts", isOn: $model.autoConnect)
-                    }
-                    Section("Network") {
-                        Toggle("Use routes from the NetBird network", isOn: $model.allowRoutes)
-                        Text("Needed for exit nodes and routed subnets.").font(.callout).foregroundStyle(.secondary)
-                        Toggle("Use NetBird DNS", isOn: $model.useNetBirdDNS)
-                        Toggle("Block access to the local network while connected", isOn: $model.blockLAN)
-                    }
-                }
-                .formStyle(.grouped)
-                Footer(model: model)
-                SaveButton(model: model)
-            }
+            Text("Double-click a profile to edit it. Switching disconnects and connects with the selected profile.")
+                .font(.callout).foregroundStyle(.secondary)
+            Footer(model: model)
         }
         .padding()
+        .onAppear { if selection == nil { selection = model.activeID } }
         .sheet(isPresented: $adding) {
             ProfileSheet(title: "Add Profile", askURL: true) { name, url in
                 Task { await model.addProfile(name: name, managementURL: url) }
             }
         }
-        .sheet(item: Binding(get: { renaming.map(Ident.init) }, set: { renaming = $0?.p })) { r in
-            ProfileSheet(title: "Rename Profile", initialName: r.p.name, askURL: false) { name, _ in
-                Task { await model.rename(r.p, to: name) }
-            }
+        .sheet(item: Binding(get: { editing.map(Ident.init) }, set: { editing = $0?.p })) { e in
+            EditProfileSheet(model: model, profile: e.p)
         }
         .confirmationDialog(
             "Remove profile \(removing?.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })
@@ -271,6 +255,58 @@ private struct ProfilesTab: View {
     struct Ident: Identifiable {
         let p: Daemon_Profile
         var id: String { p.id }
+    }
+}
+
+/// All of one profile's settings.
+private struct EditProfileSheet: View {
+    @Bindable var model: SettingsModel
+    let profile: Daemon_Profile
+    @State private var name = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Edit Profile").font(.headline)
+            if model.loaded == nil || model.editingID != profile.id {
+                ProgressView().frame(maxWidth: .infinity)
+            } else {
+                Form {
+                    Section {
+                        TextField("Name", text: $name)
+                        TextField("Management URL", text: $model.managementURL)
+                        Toggle("Connect automatically when the NetBird service starts", isOn: $model.autoConnect)
+                    }
+                    Section("Network") {
+                        Toggle("Use routes from the NetBird network", isOn: $model.allowRoutes)
+                        Text("Needed for exit nodes and routed subnets.").font(.callout).foregroundStyle(.secondary)
+                        Toggle("Use NetBird DNS", isOn: $model.useNetBirdDNS)
+                        Toggle("Block access to the local network while connected", isOn: $model.blockLAN)
+                    }
+                }
+                .formStyle(.grouped)
+            }
+            if let e = model.error { Text(e).foregroundStyle(.red).font(.callout) }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save") {
+                    Task {
+                        await model.save(name: name.trimmingCharacters(in: .whitespaces))
+                        if model.error == nil { dismiss() }
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(model.saving || name.trimmingCharacters(in: .whitespaces).isEmpty
+                    || (!model.dirty && name == profile.name))
+            }
+        }
+        .padding()
+        .frame(width: 460)
+        .task {
+            name = profile.name
+            await model.edit(profile)
+        }
     }
 }
 
