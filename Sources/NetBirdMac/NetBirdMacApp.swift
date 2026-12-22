@@ -66,6 +66,7 @@ struct AppMenu: View {
     let model: AppModel
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
 
+    // Same layout as NetBird's own tray menu, minus the window items.
     var body: some View {
         let line = model.statusLine
         Label {
@@ -75,16 +76,6 @@ struct AppMenu: View {
         }
         if let err = model.lastError {
             Text(err)
-        }
-        if let st = model.status, model.phase == .connected {
-            let fs = st.fullStatus
-            info(fs.localPeerState.fqdn)
-            info(fs.localPeerState.ip)
-            let up = fs.peers.filter { $0.connStatus == "Connected" }.count
-            info("\(up) of \(fs.peers.count) peer\(fs.peers.count == 1 ? "" : "s") connected")
-            if st.hasSessionExpiresAt {
-                info(Self.sessionLine(st.sessionExpiresAt.date))
-            }
         }
         Divider()
         if model.waitingForBrowser {
@@ -96,6 +87,26 @@ struct AppMenu: View {
                 .disabled(!model.canConnect)
         }
         Divider()
+        Menu(model.activeProfileLabel) {
+            ForEach(model.profiles, id: \.id) { p in
+                Toggle(model.label(p), isOn: Binding(get: { p.isActive }, set: { _ in model.switchProfile(p) }))
+            }
+        }
+        .disabled(model.profiles.isEmpty || model.busy)
+        if let email = model.email {
+            Text("(\(email))")
+        }
+        if let st = model.status, st.hasSessionExpiresAt, model.phase == .connected {
+            Text(Self.sessionLine(st.sessionExpiresAt.date))
+        }
+        Divider()
+        Menu("Exit Node") {
+            ForEach(model.exitNodes, id: \.id) { n in
+                Toggle(n.id, isOn: Binding(get: { n.selected }, set: { _ in model.toggleExitNode(n) }))
+            }
+        }
+        .disabled(model.exitNodes.isEmpty)
+        Divider()
         Toggle("Open at Login", isOn: $openAtLogin)
             .onChange(of: openAtLogin) { _, on in
                 do {
@@ -104,7 +115,8 @@ struct AppMenu: View {
                     openAtLogin = SMAppService.mainApp.status == .enabled
                 }
             }
-        Button("Quit") { NSApplication.shared.terminate(nil) }
+        Divider()
+        Button("Quit NetBird") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")
     }
 
@@ -118,11 +130,9 @@ struct AppMenu: View {
     }
 
     static func sessionLine(_ d: Date) -> String {
-        let left = d.timeIntervalSinceNow
-        if left <= 0 { return "Session expired" }
-        let f = DateComponentsFormatter()
-        f.allowedUnits = left >= 3600 ? [.hour, .minute] : [.minute]
-        f.unitsStyle = .abbreviated
-        return "Session expires in \(f.string(from: left) ?? "?")"
+        if d.timeIntervalSinceNow <= 0 { return "Session expired" }
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .full
+        return "Session expires \(f.localizedString(for: d, relativeTo: Date()))"
     }
 }

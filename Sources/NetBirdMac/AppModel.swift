@@ -24,6 +24,11 @@ final class AppModel {
     /// Last action failure, shown until the next action or a connect.
     private(set) var lastError: String?
 
+    struct ExitNode: Equatable { let id: String; let selected: Bool }
+    private(set) var profiles: [Daemon_Profile] = []
+    private(set) var email: String?
+    private(set) var exitNodes: [ExitNode] = []
+
     @ObservationIgnored let daemon = Daemon()
     @ObservationIgnored private var connectTask: Task<Void, Never>?
 
@@ -56,6 +61,7 @@ final class AppModel {
     }
 
     private func apply(_ st: Daemon_StatusResponse) {
+        let changed = status?.status != st.status
         status = st
         switch st.status {
         case "Connected": phase = .connected
@@ -65,6 +71,96 @@ final class AppModel {
         default: phase = .connecting
         }
         if phase == .connected { lastError = nil }
+        if changed { Task { await refreshLists() } }
+    }
+
+    /// Profiles and exit nodes change rarely: reload on status transitions
+    /// and after our own switches/toggles.
+    func refreshLists() async {
+        var lp = Daemon_ListProfilesRequest()
+        lp.username = NSUserName()
+        if let r = try? await daemon.call(DaemonRPC.listProfiles, lp) {
+            profiles = r.profiles.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
+            email = profiles.first(where: \.isActive).flatMap { Self.profileEmail(id: $0.id) }
+        }
+        if phase == .connected, let r = try? await daemon.call(DaemonRPC.listNetworks) {
+            exitNodes = r.routes.filter { Self.isDefaultRoute($0.range) }
+                .map { ExitNode(id: $0.id, selected: $0.selected) }
+                .sorted { $0.id.lowercased() < $1.id.lowercased() }
+        } else if phase != .connected {
+            exitNodes = []
+        }
+    }
+
+    /// NetBird's UI keeps the signed-in email in the user-side profile state
+    /// (~/Library/Application Support/netbird/<id>.state.json).
+    static func profileEmail(id: String) -> String? {
+        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("netbird/\(id).state.json")
+        guard let data = try? Data(contentsOf: url),
+            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let e = obj["email"] as? String, !e.isEmpty
+        else { return nil }
+        return e
+    }
+
+    /// "0.0.0.0/0", "::/0", or a comma-joined pair: an exit node's route.
+    static func isDefaultRoute(_ range: String) -> Bool {
+        range.split(separator: ",").contains {
+            let p = $0.trimmingCharacters(in: .whitespaces)
+            return p == "0.0.0.0/0" || p == "::/0"
+        }
+    }
+
+    var activeProfileLabel: String {
+        guard let a = profiles.first(where: \.isActive) else { return "Profile" }
+        return label(a)
+    }
+
+    /// Display names can collide; disambiguate with a short ID, like NetBird.
+    func label(_ p: Daemon_Profile) -> String {
+        profiles.filter { $0.name == p.name }.count > 1 ? "\(p.name) (\(p.id.prefix(8)))" : p.name
+    }
+
+    /// Switches the daemon's active profile and connects, mirroring the
+    /// choice into the user-side active_profile.txt that `netbird up` reads.
+    func switchProfile(_ p: Daemon_Profile) {
+        guard !p.isActive else { return }
+        lastError = nil
+        Task {
+            do {
+                let wasUp = phase != .idle
+                var req = Daemon_SwitchProfileRequest()
+                req.profileName = p.id
+                req.username = NSUserName()
+                _ = try await daemon.call(DaemonRPC.switchProfile, req)
+                let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                    .appendingPathComponent("netbird")
+                try? p.id.write(to: dir.appendingPathComponent("active_profile.txt"), atomically: true, encoding: .utf8)
+                if wasUp { _ = try? await daemon.call(DaemonRPC.down) }
+                await refreshLists()
+                connect()
+            } catch {
+                lastError = Self.describe(error)
+            }
+        }
+    }
+
+    /// Append mode, like NetBird's tray: a non-append select would replace the
+    /// whole route selection. The daemon keeps exit nodes mutually exclusive.
+    func toggleExitNode(_ n: ExitNode) {
+        lastError = nil
+        Task {
+            var req = Daemon_SelectNetworksRequest()
+            req.networkIds = [n.id]
+            req.append = true
+            do {
+                _ = try await daemon.call(n.selected ? DaemonRPC.deselectNetworks : DaemonRPC.selectNetworks, req)
+            } catch {
+                lastError = Self.describe(error)
+            }
+            await refreshLists()
+        }
     }
 
     private func setDown(_ why: String) {

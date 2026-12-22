@@ -10,13 +10,28 @@ enum Icons {
 
     @MainActor private static var cache: [String: NSImage] = [:]
 
-    /// Template icon for the menu bar, 18pt.
+    /// Template icon for the menu bar. NetBird's PNGs are 366px squares with
+    /// wide transparent margins, so crop to the bird (plus badge) and draw it
+    /// 16pt tall, the size of other menu bar glyphs.
     @MainActor
     static func tray(_ t: Tray) -> NSImage {
         let name = "netbird-systemtray-\(t.rawValue)-macos"
         if let img = cache[name] { return img }
-        let img = load(name) ?? NSImage(systemSymbolName: "network", accessibilityDescription: "NetBird")!
-        img.size = NSSize(width: 18, height: 18)
+        let img: NSImage
+        if let src = load(name) {
+            // Union of the content boxes of all five icons, in pixels from the
+            // top-left, plus a few pixels of margin (scripts: see commit msg).
+            let px = src.representations.first.map { CGFloat($0.pixelsHigh) } ?? 366
+            let scale = src.size.height / px
+            let crop = NSRect(x: 54 * scale, y: (px - 302) * scale, width: 260 * scale, height: 218 * scale)
+            let height: CGFloat = 16
+            img = NSImage(size: NSSize(width: (height * 260 / 218).rounded(), height: height), flipped: false) { rect in
+                src.draw(in: rect, from: crop, operation: .sourceOver, fraction: 1)
+                return true
+            }
+        } else {
+            img = NSImage(systemSymbolName: "network", accessibilityDescription: "NetBird")!
+        }
         img.isTemplate = true
         cache[name] = img
         return img
