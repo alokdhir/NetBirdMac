@@ -24,5 +24,6 @@ let package = Package(
         ),
         // Smoke-test CLI: prints daemon status over the socket.
         .executableTarget(name: "nbstat", dependencies: ["NetBirdCore"], path: "Sources/nbstat"),
+        .testTarget(name: "NetBirdCoreTests", dependencies: ["NetBirdCore"], path: "Tests/NetBirdCoreTests"),
     ]
 )
