@@ -17,7 +17,8 @@ DEST="${DEST:-$HOME/Applications/$NAME.app}"
 VERSION="1.0.0"
 BUILD="$(date +%Y%m%d.%H%M%S)"
 if [ -z "${SIGN_ID:-}" ]; then
-    if security find-identity -v -p codesigning | grep -q '"Developer ID Application'; then
+    # Not grep -q: it exits at the first match, and pipefail then reports security's SIGPIPE.
+    if security find-identity -v -p codesigning | grep '"Developer ID Application' >/dev/null; then
         SIGN_ID="Developer ID Application"
     else
         SIGN_ID="Apple Development"

@@ -1,13 +1,13 @@
 {
-  "originHash" : "b2d7da42960f4801fff8980d58a22d3da52b3eef6fd82d7921cf8b7290ffa42b",
+  "originHash" : "d8117fb7ea5f48a613e881613436ca95f2804c7eb7a7df6053087c82f391d44c",
   "pins" : [
     {
       "identity" : "nwgrpc",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/alokdhir/NWgRPC.git",
       "state" : {
-        "revision" : "ec26ba5fff1a15c282d1036cc185d36f37e40c5a",
-        "version" : "1.0.0"
+        "revision" : "4ffd459166bf6d41bf32fdd0eb36b56bd9c6b8f5",
+        "version" : "1.0.1"
       }
     },
     {

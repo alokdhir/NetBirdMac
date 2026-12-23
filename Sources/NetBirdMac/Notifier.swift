@@ -74,20 +74,20 @@ final class Notifier: NSObject {
         }
         if meta["session_warning"] == "true" {
             let deadline = meta["session_expires_at"].flatMap { ISO8601DateFormatter().date(from: $0) }
-            let body = deadline.map { "Your NetBird session expires in \(Self.remaining($0)). Click Extend now to renew." }
+            let body = deadline.map { "Your NetBird session expires in \(EventText.remaining(until: $0)). Click Extend now to renew." }
                 ?? "Your NetBird session is about to expire. Click Extend now to renew."
             // The final (T-2 min) warning replaces the first one.
             post(id: "netbird-session-warning", title: "Session expires soon", body: body, category: Self.categorySession)
             return
         }
-        if e.userMessage.isEmpty || Self.skip(e) { return }
+        if e.userMessage.isEmpty || EventText.skip(e) { return }
         guard enabled || e.severity == .critical else { return }
         var body = e.userMessage
         if let id = meta["id"], !id.isEmpty { body += " ID: \(id)" }
         // DNS warnings and their "reachable again" follow-up share an ID, so
         // recovery replaces the warning instead of stacking under it.
         let id = e.category == .dns ? "netbird-dns" : "netbird-event-\(e.id)"
-        post(id: id, title: Self.title(e), body: body)
+        post(id: id, title: EventText.title(e), body: body)
     }
 
     func sessionExpired() {
@@ -121,45 +121,6 @@ final class Notifier: NSObject {
         c.sound = .default
         if let category { c.categoryIdentifier = category }
         center.add(UNNotificationRequest(identifier: id, content: c, trigger: nil))
-    }
-
-    // MARK: helpers (same filters and wording as NetBird's tray)
-
-    static func skip(_ e: Daemon_SystemEvent) -> Bool {
-        let m = e.metadata
-        if m["type"] == "policy_applied" { return true }
-        if m["new_version_available"] != nil || m["progress_window"] != nil { return true }
-        if e.category == .network && m["network"] == "::/0" { return true }
-        return false
-    }
-
-    static func title(_ e: Daemon_SystemEvent) -> String {
-        let sev = switch e.severity {
-        case .warning: "Warning"
-        case .error: "Error"
-        case .critical: "Critical"
-        default: "Info"
-        }
-        let cat = switch e.category {
-        case .network: "Network"
-        case .dns: "DNS"
-        case .authentication: "Authentication"
-        case .connectivity: "Connectivity"
-        case .approval: "Approval"
-        default: "System"
-        }
-        return "\(sev): \(cat)"
-    }
-
-    /// Largest unit, rounded up ("10 minutes", "less than a minute").
-    static func remaining(_ d: Date) -> String {
-        let s = d.timeIntervalSinceNow
-        if s < 60 { return "less than a minute" }
-        func up(_ unit: Double) -> Int { Int((s / unit).rounded(.up)) }
-        if s <= 59 * 60 { let m = up(60); return m == 1 ? "1 minute" : "\(m) minutes" }
-        if s <= 23 * 3600 { let h = up(3600); return h == 1 ? "1 hour" : "\(h) hours" }
-        let days = up(86400)
-        return days == 1 ? "1 day" : "\(days) days"
     }
 }
 

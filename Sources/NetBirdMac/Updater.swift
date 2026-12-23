@@ -1,14 +1,15 @@
 // Self-updater, after charm-bak's (no Sparkle): checks the latest GitHub
-// release once a day and on Check for Updates. Nothing is downloaded until
+// release once a day and on Settings' Check Now. Nothing is downloaded until
 // Update is clicked; then the zip is fetched, unpacked and verified
 // (Developer ID, this app's team and bundle id, notarized, the claimed
 // version), and a small shell script swaps the bundles once the app has
 // exited and reopens it. The tunnel lives in the NetBird daemon, so a
 // restart of this app never drops the connection.
-// Only release builds (Info.plist NetBirdMacRelease) install; a build from
-// source only reports.
+// Only release builds (Info.plist NetBirdMacRelease) check by themselves and
+// install; a build from source only answers Check Now.
 import AppKit
 import Foundation
+import NetBirdCore
 import Security
 
 @Observable
@@ -43,6 +44,11 @@ final class Updater {
     func start(notifier: Notifier) {
         self.notifier = notifier
         guard Self.isRelease else { return }
+        let defaults = UserDefaults.standard
+        if let v = defaults.string(forKey: Self.pendingKey) {
+            defaults.removeObject(forKey: Self.pendingKey)
+            if v != Self.currentVersion { failedSwap = v }
+        }
         Task { await check() }
         ticker = Timer.scheduledTimer(withTimeInterval: Self.checkEvery, repeats: true) { _ in
             Task { @MainActor in await Updater.shared.check() }
@@ -60,6 +66,10 @@ final class Updater {
     }
 
     private static let lastCheckKey = "lastUpdateCheck"
+    /// The version being swapped in as the app quits.
+    private static let pendingKey = "pendingUpdate"
+    /// Still the old version after that: the swap didn't work.
+    @ObservationIgnored private var failedSwap: String?
 
     // MARK: checking
 
@@ -72,34 +82,45 @@ final class Updater {
         let assets: [Asset]
     }
 
-    enum CheckResult { case newer(String), latest(String), failed }
+    enum CheckResult { case newer(String), latest(String), failed(String) }
 
     nonisolated static func zipName(_ v: String) -> String { "NetBirdMac-\(v).zip" }
 
     /// Quiet on failure: a scheduled check that can't reach GitHub isn't
-    /// worth a word (Check for Updates says it).
+    /// worth a word (Check Now says it).
     @discardableResult
     func check() async -> CheckResult {
         if case .downloading(let v) = phase { return .newer(v) }
         var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(Self.repo)/releases/latest")!)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.timeoutInterval = 30
-        guard let (data, resp) = try? await URLSession.shared.data(for: req) else { return .failed }
+        let data: Data, http: HTTPURLResponse?
+        do {
+            let (d, r) = try await URLSession.shared.data(for: req)
+            data = d
+            http = r as? HTTPURLResponse
+        } catch {
+            return .failed("GitHub can't be reached: \(error.localizedDescription)")
+        }
+        // Unauthenticated API calls are limited per network address.
+        if http?.statusCode == 429 || (http?.statusCode == 403 && http?.value(forHTTPHeaderField: "x-ratelimit-remaining") == "0") {
+            return .failed("GitHub is limiting requests from your network. Try again in an hour.")
+        }
         UserDefaults.standard.set(Date(), forKey: Self.lastCheckKey)
         // 404: the repo has no published release yet, so this is the latest.
-        if (resp as? HTTPURLResponse)?.statusCode == 404 { return .latest(Self.currentVersion) }
-        guard (resp as? HTTPURLResponse)?.statusCode == 200,
+        if http?.statusCode == 404 { return .latest(Self.currentVersion) }
+        guard http?.statusCode == 200,
               let rel = try? JSONDecoder().decode(Release.self, from: data),
               !rel.draft, !rel.prerelease
-        else { return .failed }
+        else { return .failed("GitHub's answer made no sense (HTTP \(http?.statusCode ?? 0)).") }
         let version = rel.tag_name.hasPrefix("v") ? String(rel.tag_name.dropFirst()) : rel.tag_name
         guard ReleaseVersion.newer(version, than: Self.currentVersion),
               let zip = rel.assets.first(where: { $0.name == Self.zipName(version) })
         else { return .latest(version) }
         guard Self.isRelease else { return .newer(version) }
         zipURL = zip.browser_download_url
-        notes = Self.whatsNew(rel.body ?? "")
-        phase = .available(version)
+        notes = ReleaseVersion.whatsNew(rel.body ?? "")
+        phase = failedSwap == version ? .failed(version, reason: "couldn't replace the app") : .available(version)
         let key = "updateNotified"
         if UserDefaults.standard.string(forKey: key) != version {
             UserDefaults.standard.set(version, forKey: key)
@@ -108,7 +129,7 @@ final class Updater {
         return .newer(version)
     }
 
-    /// The menu's Check for Updates: same check, and it always answers.
+    /// Settings' Check Now: same check, and it always answers.
     func checkNow() {
         guard !checking else { return }
         checking = true
@@ -125,19 +146,13 @@ final class Updater {
                 alert.informativeText = "This copy (\(Self.currentVersion)) was built from source, so it doesn't update itself: git pull, then ./build.sh."
             case .latest:
                 alert.messageText = "NetBirdMac \(Self.currentVersion) is the latest version."
-            case .failed:
+            case .failed(let why):
                 alert.messageText = "Couldn't check for updates"
-                alert.informativeText = "GitHub didn't answer. NetBirdMac tries again by itself once a day."
+                alert.informativeText = why
             }
             NSApp.activate()
             alert.runModal()
         }
-    }
-
-    /// The release notes' first paragraph, when it says what's new.
-    nonisolated static func whatsNew(_ body: String) -> String {
-        let first = body.components(separatedBy: "\n\n").first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return first.hasPrefix("Download ") ? "" : first
     }
 
     // MARK: updating
@@ -167,14 +182,20 @@ final class Updater {
 
     private func download(_ version: String) async {
         guard let zipURL else { return }
-        guard let target = installTarget() else {
-            phase = .failed(version, reason: "NetBirdMac can't replace itself where it is; move it to Applications first")
+        let target = Bundle.main.bundleURL
+        if let problem = Self.cannotReplace(target) {
+            phase = .failed(version, reason: problem)
             return
         }
+        failedSwap = nil
         phase = .downloading(version)
         do {
             let app = try await Task.detached { try await Self.fetchAndVerify(zipURL, version: version) }.value
-            swapOnExit(staged: app, target: target)
+            try BundleSwap.start(
+                waitingFor: getpid(), app: target, staged: app,
+                oldName: "NetBirdMac \(Self.currentVersion) \(Int(Date().timeIntervalSince1970)).app",
+                trash: FileManager.default.homeDirectoryForCurrentUser.appending(path: ".Trash"), downloads: Self.cacheDir)
+            UserDefaults.standard.set(version, forKey: Self.pendingKey)
             NSApp.terminate(nil)
         } catch {
             phase = .failed(version, reason: (error as? UpdateError)?.message ?? error.localizedDescription)
@@ -189,17 +210,22 @@ final class Updater {
     nonisolated static func fetchAndVerify(_ url: URL, version: String) async throws -> URL {
         let dir = cacheDir
         try? FileManager.default.removeItem(at: dir)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let unpacked = dir.appending(path: "unpacked")
+        try FileManager.default.createDirectory(
+            at: unpacked, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let (tmp, resp) = try await URLSession.shared.download(from: url)
         guard (resp as? HTTPURLResponse)?.statusCode == 200 else {
             throw UpdateError(message: "the download failed (\((resp as? HTTPURLResponse)?.statusCode ?? 0))")
         }
         let zip = dir.appending(path: zipName(version))
         try FileManager.default.moveItem(at: tmp, to: zip)
-        guard run("/usr/bin/ditto", ["-x", "-k", zip.path, dir.path]) == 0 else {
+        guard run("/usr/bin/ditto", ["-x", "-k", zip.path, unpacked.path]) == 0 else {
             throw UpdateError(message: "couldn't unpack the download")
         }
-        let app = dir.appending(path: "NetBirdMac.app")
+        let app = unpacked.appending(path: "NetBirdMac.app")
+        guard try FileManager.default.contentsOfDirectory(atPath: unpacked.path) == ["NetBirdMac.app"],
+              try FileManager.default.attributesOfItem(atPath: app.path)[.type] as? FileAttributeType == .typeDirectory
+        else { throw UpdateError(message: "the download isn't just NetBirdMac.app") }
         try verify(app, version: version)
         return app
     }
@@ -209,23 +235,27 @@ final class Updater {
             throw UpdateError(message: "this copy isn't signed by a team, so there's nothing to check the update against")
         }
         // Developer ID (intermediate's and leaf's Apple OIDs), this team,
-        // this bundle id; every architecture and nested binary.
-        let requirement = """
+        // this bundle id, notarized; every architecture and nested binary.
+        // (Not spctl: it passes everything when Gatekeeper is turned off.)
+        let signed = """
             anchor apple generic and identifier "\(bundleID)" \
             and certificate 1[field.1.2.840.113635.100.6.2.6] exists \
             and certificate leaf[field.1.2.840.113635.100.6.1.13] exists \
             and certificate leaf[subject.OU] = "\(team)"
             """
+        func requirement(_ s: String) -> SecRequirement? {
+            var r: SecRequirement?
+            return SecRequirementCreateWithString(s as CFString, [], &r) == errSecSuccess ? r : nil
+        }
         var code: SecStaticCode?
-        var req: SecRequirement?
         guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code,
-              SecRequirementCreateWithString(requirement as CFString, [], &req) == errSecSuccess, let req
+              let developer = requirement(signed), let notarized = requirement(signed + " and notarized")
         else { throw UpdateError(message: "couldn't read the update's signature") }
         let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode)
-        guard SecStaticCodeCheckValidity(code, flags, req) == errSecSuccess else {
+        guard SecStaticCodeCheckValidity(code, flags, developer) == errSecSuccess else {
             throw UpdateError(message: "the update isn't signed by NetBirdMac's developer")
         }
-        guard run("/usr/sbin/spctl", ["--assess", "--type", "execute", app.path]) == 0 else {
+        guard SecStaticCodeCheckValidity(code, flags, notarized) == errSecSuccess else {
             throw UpdateError(message: "the update isn't notarized by Apple")
         }
         let info = NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"))
@@ -271,7 +301,7 @@ final class Updater {
                 guard let zip = rel.assets.first(where: { $0.name == zipName(version) }) else {
                     say("no \(zipName(version)) in the release"); return
                 }
-                say("latest \(version), team \(ownTeam() ?? "none"), news: \(whatsNew(rel.body ?? ""))")
+                say("latest \(version), team \(ownTeam() ?? "none"), news: \(ReleaseVersion.whatsNew(rel.body ?? ""))")
                 let app = try await fetchAndVerify(zip.browser_download_url, version: version)
                 say("verified: \(app.path)")
                 status = 0
@@ -285,47 +315,19 @@ final class Updater {
 
     // MARK: swapping
 
-    /// Where the running app lives, if it can be replaced there.
-    private func installTarget() -> URL? {
-        let app = Bundle.main.bundleURL
-        if app.path.contains("/AppTranslocation/") { return nil }  // run from a quarantined download
-        return FileManager.default.isWritableFile(atPath: app.deletingLastPathComponent().path) ? app : nil
-    }
-
-    /// Waits for this process to exit, moves the old bundle to the Trash,
-    /// the new one in (or the old one back on failure) and opens it.
-    private func swapOnExit(staged: URL, target: URL) {
-        let trash = FileManager.default.homeDirectoryForCurrentUser
-            .appending(path: ".Trash/NetBirdMac \(Self.currentVersion) \(Int(Date().timeIntervalSince1970)).app")
-        let script = """
-            while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
-            mv "$2" "$4" || { open "$2"; exit 1; }
-            if mv "$3" "$2"; then rm -rf "$5"; else mv "$4" "$2"; fi
-            open "$2"
-            """
-        let p = Process()
-        p.executableURL = URL(filePath: "/bin/sh")
-        p.arguments = ["-c", script, "netbirdmac-update", String(getpid()), target.path, staged.path, trash.path, Self.cacheDir.path]
-        p.standardInput = FileHandle.nullDevice
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        try? p.run()
-    }
-}
-
-enum ReleaseVersion {
-    /// "0.10.0" is newer than "0.9.1"; anything that isn't dotted numbers
-    /// is never newer, and nothing is newer than it.
-    static func newer(_ a: String, than b: String) -> Bool {
-        func parts(_ s: String) -> [Int]? {
-            let p = s.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
-            return p.isEmpty || p.contains(nil) ? nil : p.compactMap { $0 }
+    /// Why the app can't be replaced where it is, if it can't. Its folder must
+    /// be writable for the swap, and the bundle itself to move it to the Trash.
+    private static func cannotReplace(_ app: URL) -> String? {
+        if app.path.contains("/AppTranslocation/") {  // run from a quarantined download
+            return "move NetBirdMac to Applications first"
         }
-        guard let x = parts(a), let y = parts(b) else { return false }
-        for i in 0..<max(x.count, y.count) {
-            let l = i < x.count ? x[i] : 0, r = i < y.count ? y[i] : 0
-            if l != r { return l > r }
+        let fm = FileManager.default
+        guard fm.isWritableFile(atPath: app.deletingLastPathComponent().path) else {
+            return "you can't change the folder NetBirdMac is in"
         }
-        return false
+        guard fm.isWritableFile(atPath: app.path) else {
+            return "this copy was installed by another user; install the new version from the DMG"
+        }
+        return nil
     }
 }

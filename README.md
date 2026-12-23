@@ -63,6 +63,7 @@ NetBirdMac leaves them alone.
    its start at login in System Settings → General → Login Items.
 
 NetBirdMac checks this repo's releases once a day and asks before it updates.
+To check yourself: Settings → About → Check Now.
 
 ## Build from source
 
@@ -73,8 +74,8 @@ Needs Xcode (or the Swift 6 toolchain) and macOS 15.
     ./build.sh        # builds, signs, installs to ~/Applications
 
 `nbstat` is a small CLI against the same daemon API (`swift run nbstat`,
-`--selftest`). A copy built from source never replaces itself. It only tells
-you when a release is out.
+`--selftest`). A copy built from source never checks by itself or
+replaces itself. Settings → About → Check Now tells you when a release is out.
 
 gRPC comes from [NWgRPC](https://github.com/alokdhir/NWgRPC), a small gRPC
 client on Network.framework, written for this app instead of grpc-swift/SwiftNIO.
@@ -84,8 +85,8 @@ That's what keeps the binary at 3.7 MB.
 
 - **NetBird** (https://github.com/netbirdio/netbird) by NetBird GmbH: the daemon
   this app controls. Its API definition (`Sources/NetBirdCore/Generated/daemon.proto`)
-  and the menu bar and app icons are NetBird's, used unmodified under the
-  BSD-3-Clause license. See `Sources/NetBirdCore/Generated/LICENSE-NetBird`
+  and the menu bar and app icons are NetBird's, used under the BSD-3-Clause
+  license (the icons scaled and cropped to fit). See `Sources/NetBirdCore/Generated/LICENSE-NetBird`
   and `Sources/NetBirdMac/Resources/LICENSE-NetBird-icons`. "NetBird" and its
   logo are NetBird GmbH's. This project isn't affiliated with or endorsed by
   them.

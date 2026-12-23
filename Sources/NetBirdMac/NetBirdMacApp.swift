@@ -119,14 +119,13 @@ struct AppMenu: View {
                 Toggle(model.label(p), isOn: Binding(get: { p.isActive }, set: { _ in model.switchProfile(p) }))
             }
         }
-        .disabled(model.profiles.isEmpty || model.busy)
+        .disabled(model.profiles.isEmpty || model.busy || model.switching)
         if let email = model.email {
             Text("(\(email))")
         }
         if let st = model.status, st.hasSessionExpiresAt, model.phase == .connected {
             Text(Self.sessionLine(st.sessionExpiresAt.date))
-            Button(model.extending ? "Waiting for sign-in in your browser…" : "Extend Session…") { model.extendSession() }
-                .disabled(model.extending)
+            Button(model.extending ? "Restart Sign-in…" : "Extend Session…") { model.extendSession() }
         }
         UpdateMenu(updater: Updater.shared)
         Divider()
@@ -156,13 +155,13 @@ struct AppMenu: View {
 
     static func sessionLine(_ d: Date) -> String {
         if d.timeIntervalSinceNow <= 0 { return "Session expired" }
-        let f = RelativeDateTimeFormatter()
-        f.unitsStyle = .full
-        return "Session expires \(f.localizedString(for: d, relativeTo: Date()))"
+        // A time, not "in 2 hours": the menu isn't redrawn as time passes.
+        let day = Calendar.current.isDateInToday(d) ? "" : d.formatted(.dateTime.weekday().month().day()) + ", "
+        return "Session expires \(day)\(d.formatted(date: .omitted, time: .shortened))"
     }
 }
 
-/// The update's line in the menu: Check for Updates, or the pending one.
+/// The menu's line for a pending update; nothing when there is none.
 struct UpdateMenu: View {
     let updater: Updater
     var body: some View {

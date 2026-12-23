@@ -47,6 +47,7 @@ final class SettingsModel {
         req.username = NSUserName()
         do {
             let c = try await daemon.call(DaemonRPC.getConfig, req)
+            guard editingID == id else { return }  // another profile was opened meanwhile
             loaded = c
             managementURL = c.managementURL
             autoConnect = !c.disableAutoConnect
@@ -55,12 +56,14 @@ final class SettingsModel {
             blockLAN = c.blockLanAccess
             logFile = c.logFile
         } catch {
+            guard editingID == id else { return }
             self.error = AppModel.describe(error)
         }
     }
 
     /// Loads one profile's settings for the Edit sheet.
     func edit(_ p: Daemon_Profile) async {
+        loaded = nil  // never show, or save, another profile's values
         editingID = p.id
         await load()
     }
@@ -69,9 +72,11 @@ final class SettingsModel {
         guard let id = editingID, let c = loaded else { return }
         saving = true
         defer { saving = false }
+        let changed = dirty
         if let name, let p = app.profiles.first(where: { $0.id == id }), name != p.name {
-            await rename(p, to: name)
+            guard await rename(p, to: name) else { return }
         }
+        guard changed else { return }
         var req = Daemon_SetConfigRequest()
         req.profileName = id
         req.username = NSUserName()
@@ -84,7 +89,7 @@ final class SettingsModel {
         do {
             _ = try await daemon.call(DaemonRPC.setConfig, req)
             error = nil
-            needsReconnect = id == activeID && (app.phase == .connected || app.phase == .connecting)
+            if id == activeID, app.phase == .connected || app.phase == .connecting { needsReconnect = true }
             await load()
         } catch {
             self.error = AppModel.describe(error)
@@ -123,7 +128,8 @@ final class SettingsModel {
         }
     }
 
-    func rename(_ p: Daemon_Profile, to name: String) async {
+    /// False if it failed (`error` says why).
+    func rename(_ p: Daemon_Profile, to name: String) async -> Bool {
         do {
             var req = Daemon_RenameProfileRequest()
             req.username = NSUserName()
@@ -132,8 +138,10 @@ final class SettingsModel {
             _ = try await daemon.call(DaemonRPC.renameProfile, req)
             error = nil
             await app.refreshLists()
+            return true
         } catch {
             self.error = AppModel.describe(error)
+            return false
         }
     }
 
@@ -188,7 +196,7 @@ struct SettingsView: View {
                         if p.isActive {
                             Image(nsImage: Icons.dot(model.app.statusLine.color))
                         } else {
-                            Button("Switch To") { model.app.switchProfile(p) }
+                            Button("Switch To") { model.app.switchProfile(p) }.disabled(model.app.switching)
                         }
                         Button("Edit…") { editing = p }
                         Menu {
@@ -243,7 +251,9 @@ struct SettingsView: View {
         .frame(width: 520)
         .fixedSize(horizontal: false, vertical: true)
         .task { await model.load() }
-        .onChange(of: model.activeID) { Task { await model.load() } }
+        .onChange(of: model.activeID) {
+            if editing == nil { Task { await model.load() } }  // don't reload under an open Edit sheet
+        }
         .sheet(isPresented: $adding) {
             ProfileSheet(title: "Add Profile", askURL: true) { name, url in
                 Task { await model.addProfile(name: name, managementURL: url) }
@@ -302,7 +312,7 @@ private struct EditProfileSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Edit Profile").font(.headline)
             if model.loaded == nil || model.editingID != profile.id {
-                ProgressView().frame(maxWidth: .infinity)
+                if model.error == nil { ProgressView().frame(maxWidth: .infinity) }
             } else {
                 Form {
                     Section {
@@ -336,7 +346,7 @@ private struct EditProfileSheet: View {
                     }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(model.saving || name.trimmingCharacters(in: .whitespaces).isEmpty
+                .disabled(model.saving || model.loaded == nil || name.trimmingCharacters(in: .whitespaces).isEmpty
                     || (!model.dirty && name == profile.name))
             }
         }

@@ -27,6 +27,18 @@ if [ -n "$(git status --porcelain)" ]; then
     echo "the tree has uncommitted changes: a release is built from a commit" >&2
     exit 1
 fi
+if [ -n "$PUBLISH" ]; then
+    # Before the slow part: the release must be new and its commit on GitHub.
+    git fetch --quiet --tags origin
+    if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+        echo "v$VERSION is already tagged: bump VERSION in build.sh" >&2
+        exit 1
+    fi
+    if ! git merge-base --is-ancestor HEAD '@{u}'; then
+        echo "HEAD isn't pushed: git push first" >&2
+        exit 1
+    fi
+fi
 
 RELEASE=1 SIGN_ID="${SIGN_ID:-Developer ID Application}" ./build.sh
 
@@ -71,7 +83,7 @@ STAGING="$(mktemp -d)/NetBirdMac"
 mkdir -p "$STAGING"
 cp -R "$APP" "$STAGING/"
 ln -s /Applications "$STAGING/Applications"
-hdiutil create -volname "NetBirdMac $VERSION" -srcfolder "$STAGING" -ov -format UDZO "$DMG" >/dev/null
+diskutil image create from --format UDZO --volumeName "NetBirdMac $VERSION" "$STAGING" "$DMG" >/dev/null
 rm -rf "$(dirname "$STAGING")"
 codesign --force --timestamp --sign "${SIGN_ID:-Developer ID Application}" "$DMG"
 notarize "$DMG"

@@ -43,9 +43,13 @@ enum Icons {
         if let url = Bundle.main.url(forResource: name, withExtension: "png") {
             return NSImage(contentsOf: url)
         }
+        #if DEBUG
         let dev = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("Resources/\(name).png")
         return NSImage(contentsOf: dev)
+        #else
+        return nil
+        #endif
     }
 
     /// Small filled circle for the status line. Not a template, so it keeps

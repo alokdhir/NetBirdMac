@@ -4,6 +4,7 @@
 import AppKit
 import NetBirdCore
 import Observation
+import os
 
 @Observable
 @MainActor
@@ -30,10 +31,16 @@ final class AppModel {
     /// The daemon's per-profile notifications setting (disable_notifications).
     private(set) var notificationsEnabled = true
     private(set) var extending = false
+    private(set) var switching = false
 
     @ObservationIgnored let daemon = Daemon()
     @ObservationIgnored let notifier = Notifier()
+    @ObservationIgnored let userState = UserState()
+    @ObservationIgnored private let log = Logger(subsystem: Updater.bundleID, category: "app")
     @ObservationIgnored private var connectTask: Task<Void, Never>?
+    @ObservationIgnored private var extendTask: Task<Void, Never>?
+    /// Outlives a dropped stream (`status` doesn't), so a daemon restart isn't taken for a change.
+    @ObservationIgnored private var lastStatus: String?
 
     init() {
         notifier.start(model: self)
@@ -67,23 +74,30 @@ final class AppModel {
         req.getFullPeerStatus = true
         var backoff: Duration = .milliseconds(500)
         while !Task.isCancelled {
+            // A stream that worked and then ended may just be a daemon restart:
+            // it's down only once resubscribing fails.
+            var worked = false
+            var why = "The daemon closed the status stream"
             do {
                 for try await st in daemon.stream(DaemonRPC.subscribeStatus, req) {
                     apply(st)
+                    worked = true
                     backoff = .milliseconds(500)
                 }
-                setDown("The daemon closed the status stream")
             } catch {
-                setDown("\(error)")
+                why = Self.describe(error)
             }
+            if !worked { setDown(why) }
             try? await Task.sleep(for: backoff)
             backoff = min(backoff * 2, .seconds(15))
         }
     }
 
     private func apply(_ st: Daemon_StatusResponse) {
-        let previous = status?.status
+        let previous = lastStatus
         let changed = previous != st.status
+        let wasDown = status == nil
+        lastStatus = st.status
         status = st
         if changed && st.status == "SessionExpired" { notifier.sessionExpired() }
         if changed && st.status == "Connected" && previous != nil { notifier.clearSessionNotices() }
@@ -95,7 +109,7 @@ final class AppModel {
         default: phase = .connecting
         }
         if phase == .connected { lastError = nil }
-        if changed { Task { await refreshLists() } }
+        if changed || wasDown { Task { await refreshLists() } }
     }
 
     /// Profiles change rarely: reload on status transitions and after our
@@ -105,7 +119,7 @@ final class AppModel {
         lp.username = NSUserName()
         if let r = try? await daemon.call(DaemonRPC.listProfiles, lp) {
             profiles = r.profiles.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
-            email = profiles.first(where: \.isActive).flatMap { Self.profileEmail(id: $0.id) }
+            email = profiles.first(where: \.isActive).flatMap { userState.email(profile: $0.id) }
         }
         if let id = profiles.first(where: \.isActive)?.id {
             var gc = Daemon_GetConfigRequest()
@@ -113,18 +127,6 @@ final class AppModel {
             gc.username = NSUserName()
             if let c = try? await daemon.call(DaemonRPC.getConfig, gc) { notificationsEnabled = !c.disableNotifications }
         }
-    }
-
-    /// NetBird's UI keeps the signed-in email in the user-side profile state
-    /// (~/Library/Application Support/netbird/<id>.state.json).
-    static func profileEmail(id: String) -> String? {
-        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("netbird/\(id).state.json")
-        guard let data = try? Data(contentsOf: url),
-            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let e = obj["email"] as? String, !e.isEmpty
-        else { return nil }
-        return e
     }
 
     var activeProfileLabel: String {
@@ -140,18 +142,27 @@ final class AppModel {
     /// Switches the daemon's active profile and connects, mirroring the
     /// choice into the user-side active_profile.txt that `netbird up` reads.
     func switchProfile(_ p: Daemon_Profile) {
-        guard !p.isActive else { return }
+        guard !p.isActive, !switching else { return }
         lastError = nil
+        switching = true
         Task {
+            defer { switching = false }
+            // A sign-in still waiting for the browser belongs to the old profile.
+            if let t = connectTask {
+                t.cancel()
+                await t.value
+            }
             do {
                 let wasUp = phase != .idle
                 var req = Daemon_SwitchProfileRequest()
                 req.profileName = p.id
                 req.username = NSUserName()
                 _ = try await daemon.call(DaemonRPC.switchProfile, req)
-                let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                    .appendingPathComponent("netbird")
-                try? p.id.write(to: dir.appendingPathComponent("active_profile.txt"), atomically: true, encoding: .utf8)
+                do {
+                    try userState.setActiveProfile(p.id)
+                } catch {
+                    log.error("active_profile.txt not written, so netbird up will use the old profile: \(error)")
+                }
                 if wasUp { _ = try? await daemon.call(DaemonRPC.down) }
                 await refreshLists()
                 connect()
@@ -186,6 +197,7 @@ final class AppModel {
                 login.isUnixDesktopClient = true
                 if !active.id.isEmpty { login.profileName = active.id }
                 login.username = active.username.isEmpty ? NSUserName() : active.username
+                if let email = userState.email(profile: active.id) { login.hint = email }
                 let r = try await daemon.call(DaemonRPC.login, login)
                 if r.needsSsologin {
                     let uri = r.verificationUricomplete.isEmpty ? r.verificationUri : r.verificationUricomplete
@@ -193,16 +205,22 @@ final class AppModel {
                     waitingForBrowser = true
                     var wait = Daemon_WaitSSOLoginRequest()
                     wait.userCode = r.userCode
-                    _ = try await daemon.call(DaemonRPC.waitSSOLogin, wait)
+                    let email = try await daemon.call(DaemonRPC.waitSSOLogin, wait).email
                     waitingForBrowser = false
+                    do {
+                        try userState.setEmail(email, profile: active.id)
+                    } catch {
+                        log.error("sign-in email not saved: \(error)")
+                    }
+                    await refreshLists()
                 }
                 try Task.checkCancellation()
                 var up = Daemon_UpRequest()
                 up.async = true  // progress arrives on SubscribeStatus
                 _ = try await daemon.call(DaemonRPC.up, up)
-            } catch is CancellationError {
-            } catch let s as GRPCStatus where s.code == 1 {  // cancelled
+            } catch let s as GRPCStatus where s.code == 1 {  // cancelled by the daemon
             } catch {
+                if Task.isCancelled { return }  // by us: not an error, whatever it surfaced as
                 lastError = Self.describe(error)
             }
         }
@@ -226,11 +244,12 @@ final class AppModel {
     }
 
     /// Session extend: same daemon flow as NetBird's "Extend now", browser only.
+    /// Again while one is pending starts over: the browser tab may be long gone.
     func extendSession() {
-        guard !extending else { return }
+        extendTask?.cancel()
         extending = true
-        Task {
-            defer { extending = false }
+        extendTask = Task {
+            defer { if !Task.isCancelled { extending = false } }  // else the newer one owns it
             do {
                 var req = Daemon_RequestExtendAuthSessionRequest()
                 req.hasGraphicalSession_p = true  // swift-protobuf's rename of hasGraphicalSession
@@ -245,6 +264,7 @@ final class AppModel {
                 notifier.extendResult(nil)
             } catch let s as GRPCStatus where s.code == 1 {  // cancelled / preempted by a newer flow
             } catch {
+                if Task.isCancelled { return }
                 notifier.extendResult(Self.describe(error))
             }
         }
