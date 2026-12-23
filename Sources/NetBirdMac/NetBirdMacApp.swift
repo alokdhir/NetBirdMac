@@ -2,7 +2,6 @@
 // everything lives in the menu.
 import AppKit
 import NetBirdCore
-import ServiceManagement
 import SwiftUI
 
 @main
@@ -90,7 +89,6 @@ extension AppModel {
 
 struct AppMenu: View {
     let model: AppModel
-    @State private var openAtLogin = SMAppService.mainApp.status == .enabled
 
     // NetBird's tray layout, minus the window items and the exit-node picker
     // (exit nodes follow the server's route settings).
@@ -131,14 +129,7 @@ struct AppMenu: View {
         Divider()
         SettingsButton()
         Toggle("Notifications", isOn: Binding(get: { model.notificationsEnabled }, set: { model.setNotifications($0) }))
-        Toggle("Open at Login", isOn: $openAtLogin)
-            .onChange(of: openAtLogin) { _, on in
-                do {
-                    if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-                } catch {
-                    openAtLogin = SMAppService.mainApp.status == .enabled
-                }
-            }
+        Toggle("Open at Login", isOn: Binding(get: { model.loginItem.enabled }, set: { model.loginItem.set($0) }))
         Divider()
         Button("Quit NetBird") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")

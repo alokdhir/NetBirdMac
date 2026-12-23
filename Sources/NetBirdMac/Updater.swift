@@ -47,7 +47,7 @@ final class Updater {
         let defaults = UserDefaults.standard
         if let v = defaults.string(forKey: Self.pendingKey) {
             defaults.removeObject(forKey: Self.pendingKey)
-            if v != Self.currentVersion { failedSwap = v }
+            if v == Self.currentVersion { notifier.updated(to: v) } else { failedSwap = v }
         }
         Task { await check() }
         ticker = Timer.scheduledTimer(withTimeInterval: Self.checkEvery, repeats: true) { _ in

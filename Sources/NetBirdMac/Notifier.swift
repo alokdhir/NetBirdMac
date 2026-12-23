@@ -114,6 +114,12 @@ final class Notifier: NSObject {
              body: "Click to update. Your NetBird connection stays up.", category: Self.categoryUpdate)
     }
 
+    /// After the restart: otherwise the app just vanishes and comes back.
+    func updated(to version: String) {
+        center.removeDeliveredNotifications(withIdentifiers: ["netbird-update-\(version)"])
+        post(id: "netbird-updated", title: "NetBirdMac updated", body: "You now have version \(version).")
+    }
+
     func post(id: String, title: String, body: String, category: String? = nil) {
         let c = UNMutableNotificationContent()
         c.title = title

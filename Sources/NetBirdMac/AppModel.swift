@@ -35,6 +35,7 @@ final class AppModel {
 
     @ObservationIgnored let daemon = Daemon()
     @ObservationIgnored let notifier = Notifier()
+    @ObservationIgnored let loginItem = LoginItem()
     @ObservationIgnored let userState = UserState()
     @ObservationIgnored private let log = Logger(subsystem: Updater.bundleID, category: "app")
     @ObservationIgnored private var connectTask: Task<Void, Never>?
