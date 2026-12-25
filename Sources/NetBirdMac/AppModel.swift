@@ -19,6 +19,8 @@ final class AppModel {
 
     private(set) var phase: Phase = .connecting
     private(set) var status: Daemon_StatusResponse?
+    /// False when the daemon is down because NetBird isn't on this Mac.
+    private(set) var daemonInstalled = true
     /// A connect is in flight; `waitingForBrowser` while SSO is pending.
     private(set) var busy = false
     private(set) var waitingForBrowser = false
@@ -37,6 +39,7 @@ final class AppModel {
     @ObservationIgnored let notifier = Notifier()
     @ObservationIgnored let loginItem = LoginItem()
     @ObservationIgnored let userState = UserState()
+    @ObservationIgnored let installer = DaemonInstaller()
     @ObservationIgnored private let log = Logger(subsystem: Updater.bundleID, category: "app")
     @ObservationIgnored private var connectTask: Task<Void, Never>?
     @ObservationIgnored private var extendTask: Task<Void, Never>?
@@ -89,6 +92,8 @@ final class AppModel {
                 why = Self.describe(error)
             }
             if !worked { setDown(why) }
+            // Someone is waiting for the daemon to appear while it's being installed.
+            if installer.phase == .opened { backoff = .seconds(1) }
             try? await Task.sleep(for: backoff)
             backoff = min(backoff * 2, .seconds(15))
         }
@@ -100,6 +105,7 @@ final class AppModel {
         let wasDown = status == nil
         lastStatus = st.status
         status = st
+        installer.daemonIsUp(version: st.daemonVersion)
         if changed && st.status == "SessionExpired" { notifier.sessionExpired() }
         if changed && st.status == "Connected" && previous != nil { notifier.clearSessionNotices() }
         switch st.status {
@@ -176,6 +182,7 @@ final class AppModel {
 
     private func setDown(_ why: String) {
         status = nil
+        daemonInstalled = DaemonPackage.isInstalled
         phase = .daemonDown(why)
     }
 

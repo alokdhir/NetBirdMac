@@ -112,3 +112,32 @@ private struct SwapBed {
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: b.apps.path)
     #expect(b.version == "old")
 }
+
+@Test func onlyNetBirdsSignatureIsAccepted() {
+    func out(_ status: String, _ signer: String) -> String {
+        """
+        Package "NetBird.pkg":
+           Status: \(status)
+           Certificate Chain:
+            1. \(signer)
+               Expires: 2027-02-01 22:12:15 +0000
+               ------------------------------------------------------------------------
+            2. Developer ID Certification Authority
+        """
+    }
+    let good = "signed by a developer certificate issued by Apple for distribution"
+    let netbird = "Developer ID Installer: NetBird GmbH (TA739QLA7A)"
+    func ok(_ s: String) -> Bool { DaemonPackage.isSigned(by: DaemonPackage.team, pkgutil: s) }
+    #expect(ok(out(good, netbird)))
+    #expect(!ok(out(good, "Developer ID Installer: Somebody Else (ABCDE12345)")))
+    #expect(!ok(out("signed by untrusted certificate", netbird)))
+    #expect(!ok(out("signed by a certificate that has since expired", netbird)))
+    #expect(!ok("Package \"NetBird.pkg\":\n   Status: no signature"))
+}
+
+@Test func versionComesFromTheDownloadLink() {
+    let v = DaemonPackage.version(inRedirect:)
+    #expect(v("https://github.com/netbirdio/netbird/releases/download/v0.86.0/netbird_0.86.0_darwin_arm64.pkg") == "0.86.0")
+    #expect(v("https://pkgs.netbird.io/") == nil)
+    #expect(v("https://example.com/download/") == nil)
+}

@@ -219,13 +219,21 @@ struct SettingsView: View {
             Section("About") {
                 LabeledContent("App", value: Self.appVersion)
                 LabeledContent {
-                    Button(Updater.shared.checking ? "Checking…" : "Check Now") { Updater.shared.checkNow() }
+                    Button(Updater.shared.checking ? "Checking…" : "Check Now") {
+                        Updater.shared.checkNow()
+                        Task { await model.app.installer.check() }
+                    }
                         .disabled(Updater.shared.checking)
                 } label: {
                     Text("Updates")
-                    Text("Checked daily against github.com/\(Updater.repo) releases.")
+                    Text("NetBirdMac and NetBird are each checked daily for a newer release.")
                 }
-                LabeledContent("NetBird daemon", value: model.app.status?.daemonVersion ?? "not running")
+                LabeledContent("NetBird daemon") {
+                    Text(model.app.status?.daemonVersion ?? (model.app.daemonInstalled ? "not running" : "not installed"))
+                    if let v = model.app.installer.available, model.app.installer.phase == .idle {
+                        Button("Update to \(v)…") { model.app.installer.update() }
+                    }
+                }
                 if !model.logFile.isEmpty {
                     LabeledContent("Daemon log") {
                         Button("Show in Finder") {

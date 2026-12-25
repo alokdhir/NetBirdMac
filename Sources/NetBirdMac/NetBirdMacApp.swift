@@ -68,7 +68,7 @@ extension AppModel {
     var statusLine: (color: NSColor, text: String) {
         if waitingForBrowser { return (.systemOrange, "Waiting for sign-in in your browser…") }
         switch phase {
-        case .daemonDown: return (.systemRed, "NetBird daemon isn't running")
+        case .daemonDown: return (.systemRed, daemonInstalled ? "NetBird daemon isn't running" : "NetBird isn't installed")
         case .idle: return (.systemGray, busy ? "Connecting…" : "Disconnected")
         case .connecting: return (.systemOrange, "Connecting…")
         case .connected: return (.systemGreen, "Connected")
@@ -79,6 +79,11 @@ extension AppModel {
             default: return (.systemOrange, "Sign-in required")
             }
         }
+    }
+
+    var needsInstall: Bool {
+        if case .daemonDown = phase { return !daemonInstalled }
+        return false
     }
 
     var canConnect: Bool {
@@ -114,6 +119,8 @@ struct AppMenu: View {
         Divider()
         if model.waitingForBrowser {
             Button("Cancel Sign-in") { model.cancelConnect() }
+        } else if model.needsInstall {
+            InstallMenu(installer: model.installer)
         } else if model.canDisconnect {
             Button("Disconnect") { model.disconnect() }
         } else {
@@ -135,6 +142,10 @@ struct AppMenu: View {
             Button(model.extending ? "Restart Sign-in…" : "Extend Session…") { model.extendSession() }
         }
         UpdateMenu(updater: Updater.shared)
+        if let v = model.installer.available, !model.needsInstall {
+            Divider()
+            InstallMenu(installer: model.installer, update: v)
+        }
         Divider()
         SettingsButton()
         Toggle("Notifications", isOn: Binding(get: { model.notificationsEnabled }, set: { model.setNotifications($0) }))
@@ -158,6 +169,31 @@ struct AppMenu: View {
         // A time, not "in 2 hours": the menu isn't redrawn as time passes.
         let day = Calendar.current.isDateInToday(d) ? "" : d.formatted(.dateTime.weekday().month().day()) + ", "
         return "Session expires \(day)\(d.formatted(date: .omitted, time: .shortened))"
+    }
+}
+
+/// Installing NetBird itself, in place of Connect when it isn't on this Mac,
+/// or updating it.
+struct InstallMenu: View {
+    let installer: DaemonInstaller
+    var update: String?
+    var body: some View {
+        switch installer.phase {
+        case .idle:
+            if let update {
+                Button("Update NetBird to \(update)…") { installer.update() }
+            } else {
+                Button("Install NetBird…") { installer.install() }
+            }
+        case .downloading:
+            Text("Downloading NetBird…")
+        case .opened:
+            Text("Finish \(update == nil ? "installing" : "updating") NetBird in Installer")
+            Button("Open Installer Again") { installer.open() }
+        case .failed(let reason):
+            Text("NetBird wasn't \(update == nil ? "installed" : "updated"): \(reason)")
+            Button("Try Again") { installer.download() }
+        }
     }
 }
 

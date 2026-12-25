@@ -32,6 +32,8 @@ only shows and controls it.
 - Notifications for the daemon's events (DNS, network, sign-in), filtered and
   worded like NetBird's own app. A DNS warning is replaced by its recovery
   notice instead of piling up.
+- Installs NetBird itself if it's missing, and updates it when a new version is
+  out, from NetBird's official package.
 - Debug bundle for NetBird support, open at login, and self-update from this
   repo's releases (signed and notarized builds only).
 
@@ -52,18 +54,25 @@ NetBirdMac leaves them alone.
 
 ## Install
 
-1. Install NetBird itself: https://docs.netbird.io/get-started/install/macos
-   (NetBirdMac needs its daemon).
-2. Download `NetBirdMac-<version>.dmg` from
+1. Download `NetBirdMac-<version>.dmg` from
    [Releases](https://github.com/alokdhir/NetBirdMac/releases), open it and
    drag NetBirdMac to Applications. It's signed with a Developer ID and
    notarized by Apple, and it runs on Apple silicon and Intel Macs with macOS 15
    or later.
-3. Quit NetBird's own menu bar app, so you don't get two birds. You can turn off
-   its start at login in System Settings → General → Login Items.
+2. NetBirdMac needs NetBird's daemon. If NetBird isn't on your Mac yet, choose
+   *Install NetBird…* from the menu: it downloads NetBird's official package,
+   checks that NetBird signed it, and opens it in Installer. Or install it
+   yourself: https://docs.netbird.io/get-started/install/macos
+3. If you already use NetBird's own menu bar app, quit it, so you don't get two
+   birds. If you turn off its start at login, leave NetBird's background service
+   on: that's the daemon.
 
 NetBirdMac checks this repo's releases once a day and asks before it updates.
 To check yourself: Settings → About → Check Now.
+
+It also checks daily for a newer NetBird and offers *Update NetBird to …* in the
+menu, installed the same way: NetBird's official package, in Installer. That's
+only for a NetBird installed from the package; update Homebrew's with `brew`.
 
 ## Build from source
 
