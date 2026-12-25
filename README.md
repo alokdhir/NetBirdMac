@@ -6,8 +6,10 @@ SwiftUI. It has no webview and no bundled runtime.
 
 |                        | NetBirdMac | NetBird's `netbird-ui` |
 | ---------------------- | ---------- | ---------------------- |
-| App binary             | 3.7 MB per architecture | 28 MB |
-| Memory (idle, footprint) | ~27 MB   | ~49 MB, plus a WebKit process when its window opens |
+| App binary             | ~4 MB per architecture | 28 MB |
+| Memory, menu bar only  | ~27 MB     | ~47 MB |
+| Memory, main window open | no main window | ~150 MB, including WebKit |
+| Memory, Settings open  | ~40 MB     | ~230 MB, including WebKit and its main window |
 | UI                     | AppKit/SwiftUI menu | Wails + webview |
 
 Good for 8 GB Macs, and for anyone who'd rather their VPN tray not run a browser
@@ -104,7 +106,7 @@ when a release is out.
 
 gRPC comes from [NWgRPC](https://github.com/alokdhir/NWgRPC), a small gRPC
 client on Network.framework, written for this app instead of grpc-swift/SwiftNIO.
-That's what keeps the binary at 3.7 MB.
+That's what keeps the binary at about 4 MB.
 
 ## Credits and licenses
 
