@@ -59,10 +59,9 @@ NetBirdMac leaves them alone.
    drag NetBirdMac to Applications. It's signed with a Developer ID and
    notarized by Apple, and it runs on Apple silicon and Intel Macs with macOS 15
    or later.
-2. NetBirdMac needs NetBird's daemon. If NetBird isn't on your Mac yet, choose
-   *Install NetBird…* from the menu: it downloads NetBird's official package,
-   checks that NetBird signed it, and opens it in Installer. Or install it
-   yourself: https://docs.netbird.io/get-started/install/macos
+2. If NetBird isn't on your Mac yet, choose *Install NetBird…* from the menu (see
+   below), or install it yourself:
+   https://docs.netbird.io/get-started/install/macos
 3. If you already use NetBird's own menu bar app, quit it, so you don't get two
    birds. If you turn off its start at login, leave NetBird's background service
    on: that's the daemon.
@@ -70,9 +69,25 @@ NetBirdMac leaves them alone.
 NetBirdMac checks this repo's releases once a day and asks before it updates.
 To check yourself: Settings → About → Check Now.
 
-It also checks daily for a newer NetBird and offers *Update NetBird to …* in the
-menu, installed the same way: NetBird's official package, in Installer. That's
-only for a NetBird installed from the package; update Homebrew's with `brew`.
+## Installing and updating NetBird
+
+NetBirdMac needs NetBird's daemon, and can install it and keep it up to date:
+
+- **Install NetBird…** is in the menu when NetBird isn't on your Mac. A new
+  install uses NetBird Cloud; if you have your own server, set its management URL
+  in Settings before you sign in.
+- **Update NetBird to …** appears in the menu, and in Settings → About, when
+  NetBird has a newer release. It's checked daily and with Check Now. The VPN
+  disconnects while the update installs.
+
+Both download the latest official package from `pkgs.netbird.io`, check that it's
+signed by NetBird GmbH, and open it in Apple's Installer, which asks for your
+password; NetBirdMac never sees it. The package also opens NetBird's own menu bar
+app, and NetBirdMac quits that unless you already had it open.
+
+Updates are offered only for a NetBird installed from that package; update
+Homebrew's with `brew`. If your NetBird is a build of your own, NetBirdMac warns
+you before replacing it.
 
 ## Build from source
 
@@ -83,8 +98,9 @@ Needs Xcode (or the Swift 6 toolchain) and macOS 15.
     ./build.sh        # builds, signs, installs to ~/Applications
 
 `nbstat` is a small CLI against the same daemon API (`swift run nbstat`,
-`--selftest`). A copy built from source never checks by itself or
-replaces itself. Settings → About → Check Now tells you when a release is out.
+`--selftest`). A copy built from source never checks for a new
+NetBirdMac by itself or replaces itself. Settings → About → Check Now tells you
+when a release is out.
 
 gRPC comes from [NWgRPC](https://github.com/alokdhir/NWgRPC), a small gRPC
 client on Network.framework, written for this app instead of grpc-swift/SwiftNIO.

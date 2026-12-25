@@ -102,5 +102,5 @@ if [ -n "$PUBLISH" ]; then
 
 }Download NetBirdMac-$VERSION.dmg, open it and drag NetBirdMac to Applications. It's signed with a Developer ID and notarized by Apple; it runs on Apple silicon and Intel Macs with macOS 15 or later, and updates itself from here.
 
-NetBirdMac is a menu bar app for the NetBird daemon: install NetBird itself first (https://docs.netbird.io/get-started/install/macos). Checksums are in the .sha256 files."
+NetBirdMac is a menu bar app for the NetBird daemon. If NetBird isn't on your Mac yet, choose Install NetBird… from its menu. Checksums are in the .sha256 files."
 fi
