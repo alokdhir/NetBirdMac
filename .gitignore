@@ -3,3 +3,5 @@
 *.xcodeproj
 dist/
 .trekker/
+
+.DS_Store

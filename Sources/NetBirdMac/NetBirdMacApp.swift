@@ -51,7 +51,16 @@ extension AppModel {
         case .idle: return .disconnected
         case .connecting: return .connecting
         case .connected: return .connected
-        case .needsLogin: return busy ? .connecting : .needsLogin
+        // Never signed in is just disconnected (the menu says why). NetBird's
+        // needs-login icon is the same X as its error icon, so it's only for
+        // a session that ran out.
+        case .needsLogin(let why):
+            if busy { return .connecting }
+            switch why {
+            case "SessionExpired": return .needsLogin
+            case "LoginFailed": return .error
+            default: return .disconnected
+            }
         }
     }
 
