@@ -14,7 +14,7 @@ cd "$(dirname "$0")"
 BUNDLE_ID="${BUNDLE_ID:-io.github.alokdhir.netbird.NetBirdMac}"
 NAME="NetBirdMac"
 DEST="${DEST:-$HOME/Applications/$NAME.app}"
-VERSION="1.0.3"
+VERSION="1.0.4"
 BUILD="$(date +%Y%m%d.%H%M%S)"
 if [ -z "${SIGN_ID:-}" ]; then
     # Not grep -q: it exits at the first match, and pipefail then reports security's SIGPIPE.
