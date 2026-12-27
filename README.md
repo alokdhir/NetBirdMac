@@ -36,8 +36,8 @@ only shows and controls it.
   notice instead of piling up.
 - Installs NetBird itself if it's missing, and updates it when a new version is
   out, from NetBird's official package.
-- Debug bundle for NetBird support, open at login, and self-update from this
-  repo's releases (signed and notarized builds only).
+- Debug bundle of NetBird's own logs for NetBird's support, open at login, and
+  self-update from this repo's releases (signed and notarized builds only).
 
 ## What it doesn't do
 

@@ -195,6 +195,18 @@ struct SettingsView: View {
     @State private var removing: Daemon_Profile?
 
     var body: some View {
+        VStack(spacing: 0) {
+            form
+            HStack {
+                Spacer()
+                Button("Done") { NSApp.keyWindow?.close() }.keyboardShortcut(.defaultAction)
+            }
+            .padding([.horizontal, .bottom], 20)
+        }
+        .frame(width: 520)
+    }
+
+    private var form: some View {
         Form {
             Section {
                 ForEach(model.app.profiles, id: \.id) { p in
@@ -257,8 +269,8 @@ struct SettingsView: View {
                 LabeledContent {
                     Button("Create…") { Task { await model.debugBundle() } }
                 } label: {
-                    Text("Debug bundle")
-                    Text(model.bundleStatus ?? "Logs and system details, anonymized, for NetBird support.")
+                    Text("NetBird debug bundle")
+                    Text(model.bundleStatus ?? "A file with the NetBird daemon's logs and system details, anonymized, to send to NetBird's support. Not for problems with NetBirdMac.")
                         .textSelection(.enabled)
                 }
             }
