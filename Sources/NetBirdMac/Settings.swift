@@ -61,11 +61,13 @@ final class SettingsModel {
         }
     }
 
-    /// Loads one profile's settings for the Edit sheet.
-    func edit(_ p: Daemon_Profile) async {
+    /// Loads one profile's settings, before the Edit sheet opens so that it
+    /// opens complete. False if that failed (`error` says why).
+    func edit(_ p: Daemon_Profile) async -> Bool {
         loaded = nil  // never show, or save, another profile's values
         editingID = p.id
         await load()
+        return loaded != nil && editingID == p.id
     }
 
     func save(name: String? = nil) async {
@@ -209,7 +211,7 @@ struct SettingsView: View {
                         } else {
                             Button("Switch To") { model.app.switchProfile(p) }.disabled(model.app.switching)
                         }
-                        Button("Edit…") { editing = p }
+                        Button("Edit…") { Task { if await model.edit(p) { editing = p } } }
                         Menu {
                             Button("Remove…", role: .destructive) { removing = p }.disabled(p.isActive)
                         } label: {
@@ -324,8 +326,14 @@ private struct Footer: View {
 private struct EditProfileSheet: View {
     @Bindable var model: SettingsModel
     let profile: Daemon_Profile
-    @State private var name = ""
+    @State private var name: String
     @Environment(\.dismiss) private var dismiss
+
+    init(model: SettingsModel, profile: Daemon_Profile) {
+        self.model = model
+        self.profile = profile
+        _name = State(initialValue: profile.name)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -371,10 +379,6 @@ private struct EditProfileSheet: View {
         }
         .padding()
         .frame(width: 460)
-        .task {
-            name = profile.name
-            await model.edit(profile)
-        }
     }
 }
 
