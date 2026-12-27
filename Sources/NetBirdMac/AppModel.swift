@@ -105,7 +105,7 @@ final class AppModel {
         let wasDown = status == nil
         lastStatus = st.status
         status = st
-        installer.daemonIsUp(version: st.daemonVersion)
+        let installed = installer.daemonIsUp(version: st.daemonVersion)
         if changed && st.status == "SessionExpired" { notifier.sessionExpired() }
         if changed && st.status == "Connected" && previous != nil { notifier.clearSessionNotices() }
         switch st.status {
@@ -117,6 +117,8 @@ final class AppModel {
         }
         if phase == .connected { lastError = nil }
         if changed || wasDown { Task { await refreshLists() } }
+        // A first install goes straight on to choosing the server and signing in.
+        if installed, st.status == "NeedsLogin" { connect() }
     }
 
     /// Profiles change rarely: reload on status transitions and after our
@@ -205,6 +207,9 @@ final class AppModel {
                 login.isUnixDesktopClient = true
                 if !active.id.isEmpty { login.profileName = active.id }
                 login.username = active.username.isEmpty ? NSUserName() : active.username
+                if phase == .needsLogin("NeedsLogin"), !active.id.isEmpty, userState.email(profile: active.id) == nil {
+                    guard try await chooseServer(profile: active.id, username: login.username) else { return }
+                }
                 if let email = userState.email(profile: active.id) { login.hint = email }
                 let r = try await daemon.call(DaemonRPC.login, login)
                 if r.needsSsologin {
@@ -231,6 +236,36 @@ final class AppModel {
                 if Task.isCancelled { return }  // by us: not an error, whatever it surfaced as
                 lastError = Self.describe(error)
             }
+        }
+    }
+
+    /// Before a profile's first sign-in: a new one is set to NetBird Cloud, so
+    /// ask, unless a server of one's own is already set. False if cancelled.
+    private func chooseServer(profile: String, username: String) async throws -> Bool {
+        var get = Daemon_GetConfigRequest()
+        get.profileName = profile
+        get.username = username
+        let current = try await daemon.call(DaemonRPC.getConfig, get).managementURL
+        guard ServerAddress.isCloud(current) else { return true }
+        guard let url = await ServerPrompt.ask() else { return false }
+        if !ServerAddress.isCloud(url) {
+            var set = Daemon_SetConfigRequest()
+            set.profileName = profile
+            set.username = username
+            set.managementURL = url
+            _ = try await daemon.call(DaemonRPC.setConfig, set)
+        }
+        return true
+    }
+
+    /// The server changed while the browser waits for a sign-in to the old
+    /// one: start over with the new one.
+    func restartSignIn() {
+        guard waitingForBrowser, let t = connectTask else { return }
+        t.cancel()
+        Task {
+            await t.value
+            connect()
         }
     }
 

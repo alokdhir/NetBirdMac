@@ -81,7 +81,14 @@ final class SettingsModel {
         req.profileName = id
         req.username = NSUserName()
         // Strings: empty means "unchanged" to the daemon, so only send edits.
-        if managementURL != c.managementURL { req.managementURL = managementURL.trimmingCharacters(in: .whitespaces) }
+        let newServer = managementURL != c.managementURL
+        if newServer {
+            guard let url = ServerAddress.normalize(managementURL) else {
+                error = ServerPicker.invalid
+                return
+            }
+            req.managementURL = url
+        }
         req.disableAutoConnect = !autoConnect
         req.disableClientRoutes = !allowRoutes
         req.disableDns = !useNetBirdDNS
@@ -90,6 +97,7 @@ final class SettingsModel {
             _ = try await daemon.call(DaemonRPC.setConfig, req)
             error = nil
             if id == activeID, app.phase == .connected || app.phase == .connecting { needsReconnect = true }
+            if newServer, id == activeID { app.restartSignIn() }
             await load()
         } catch {
             self.error = AppModel.describe(error)
@@ -108,12 +116,15 @@ final class SettingsModel {
 
     func addProfile(name: String, managementURL: String) async {
         do {
+            guard let url = ServerAddress.normalize(managementURL) else {
+                error = ServerPicker.invalid
+                return
+            }
             var add = Daemon_AddProfileRequest()
             add.username = NSUserName()
             add.profileName = name
             let id = try await daemon.call(DaemonRPC.addProfile, add).id
-            let url = managementURL.trimmingCharacters(in: .whitespaces)
-            if !url.isEmpty {
+            if !ServerAddress.isCloud(url) {
                 // Written to the new, not-yet-active profile by ID.
                 var set = Daemon_SetConfigRequest()
                 set.profileName = id
@@ -325,7 +336,7 @@ private struct EditProfileSheet: View {
                 Form {
                     Section {
                         TextField("Name", text: $name)
-                        TextField("Management URL", text: $model.managementURL)
+                        ServerPicker(url: $model.managementURL)
                         Toggle("Connect automatically when the NetBird service starts", isOn: $model.autoConnect)
                     }
                     Section("Network") {
@@ -373,7 +384,7 @@ private struct ProfileSheet: View {
     let askURL: Bool
     let done: (String, String) -> Void
     @State private var name = ""
-    @State private var url = ""
+    @State private var url = ServerAddress.cloud
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -381,8 +392,7 @@ private struct ProfileSheet: View {
             Text(title).font(.headline)
             TextField("Name", text: $name)
             if askURL {
-                TextField("Management URL", text: $url, prompt: Text("https://vpn.example.com"))
-                Text("Leave empty for NetBird Cloud.").font(.callout).foregroundStyle(.secondary)
+                ServerPicker(url: $url)
             }
             HStack {
                 Spacer()
@@ -392,7 +402,7 @@ private struct ProfileSheet: View {
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (askURL && ServerAddress.normalize(url) == nil))
             }
         }
         .padding()

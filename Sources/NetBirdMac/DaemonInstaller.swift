@@ -75,7 +75,7 @@ final class DaemonInstaller {
 
             The package also installs and opens NetBird's own menu bar app. NetBirdMac quits that one, so you don't get two.
 
-            If you use your own NetBird server, set it in Settings before you sign in.
+            When it's done, NetBirdMac asks which server you use and signs you in.
             """
         alert.addButton(withTitle: "Install")
         alert.addButton(withTitle: "Cancel")
@@ -113,15 +113,18 @@ final class DaemonInstaller {
     }
 
     /// The daemon sent its status. During an update that's still the old one
-    /// until its version changes.
-    func daemonIsUp(version: String) {
+    /// until its version changes. True once, when a first install is done.
+    func daemonIsUp(version: String) -> Bool {
+        var installed = false
         if current != version { current = version }
         if phase != .idle, phase != .downloading, version != replacing {
+            installed = replacing == nil
             phase = .idle
             finishedAt = Date()
             try? FileManager.default.removeItem(at: Self.dir)  // installed: the package has done its job
         }
         if Date() >= nextCheck { Task { await check() } }
+        return installed
     }
 
     private nonisolated static func fetchAndVerify() async throws {

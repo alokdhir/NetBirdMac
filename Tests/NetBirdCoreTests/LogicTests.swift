@@ -141,3 +141,14 @@ private struct SwapBed {
     #expect(v("https://pkgs.netbird.io/") == nil)
     #expect(v("https://example.com/download/") == nil)
 }
+
+@Test func serverAddresses() {
+    #expect(ServerAddress.normalize(" vpn.example.com ") == "https://vpn.example.com")
+    #expect(ServerAddress.normalize("vpn.example.com:8443") == "https://vpn.example.com:8443")
+    #expect(ServerAddress.normalize("http://10.0.0.1:80") == "http://10.0.0.1:80")
+    #expect(ServerAddress.normalize("") == nil)
+    #expect(ServerAddress.normalize("my server") == nil)
+    #expect(ServerAddress.normalize("ftp://vpn.example.com") == nil)
+    #expect(ServerAddress.isCloud("https://api.netbird.io:443"))
+    #expect(!ServerAddress.isCloud("https://vpn.example.com:443"))
+}

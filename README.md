@@ -75,9 +75,9 @@ To check yourself: Settings → About → Check Now.
 
 NetBirdMac needs NetBird's daemon, and can install it and keep it up to date:
 
-- **Install NetBird…** is in the menu when NetBird isn't on your Mac. A new
-  install uses NetBird Cloud; if you have your own server, set its management URL
-  in Settings before you sign in.
+- **Install NetBird…** is in the menu when NetBird isn't on your Mac. When the
+  install is done, NetBirdMac asks which server you use (NetBird Cloud or
+  self-hosted) and opens your browser to sign in.
 - **Update NetBird to …** appears in the menu, and in Settings → About, when
   NetBird has a newer release. It's checked daily and with Check Now. The VPN
   disconnects while the update installs.
